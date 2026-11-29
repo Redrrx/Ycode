@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ActivityLog } from "../activity/log.ts";
+import { registerDebugFooter } from "../usage/footer.ts";
 import type { WorkflowController } from "../workflow/controller.ts";
 import { installModelAliases } from "./model-command.ts";
 import { registerWorkerGuard, reportSetupError } from "./main.ts";
@@ -15,6 +16,7 @@ export function registerLifecycle(
   let disposal: Promise<void> | undefined;
   let restoreEditor: (() => void) | undefined;
   const active = () => enabled && ready;
+  const footer = registerDebugFooter(pi, active);
   const restoreTools = () => {
     if (previousTools) {
       pi.setActiveTools(previousTools);
@@ -22,6 +24,7 @@ export function registerLifecycle(
   };
   const dispose = () =>
     (disposal ??= controller.dispose().finally(() => {
+      footer.restore();
       restoreEditor?.();
       restoreTools();
     }));
@@ -39,6 +42,7 @@ export function registerLifecycle(
       await controller.openProject(context);
       controller.restore();
       ready = true;
+      footer.install(context);
     } catch (error) {
       reportSetupError(pi, error);
     }
