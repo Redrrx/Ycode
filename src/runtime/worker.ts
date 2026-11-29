@@ -13,6 +13,7 @@ import type { Measurement } from "../usage/measurement.ts";
 import type { TaskSpec } from "../workflow/protocol.ts";
 import { reportVerification, validateTaskResult } from "./finalize.ts";
 import { limitReportSize, operationSummary } from "./report.ts";
+import { selectedSkills, skillReader } from "./skills.ts";
 import { createWorker } from "./session.ts";
 import { taskWorkspaceIndex } from "./workspaces.ts";
 export interface ProjectExecution {
@@ -49,7 +50,10 @@ function operationResults(session: AgentSession): WorkerReport["operations"] {
     operations.push({
       tool: message.toolName,
       failed: message.isError,
-      output: operationSummary(output),
+      output:
+        message.toolName === skillReader.name && !message.isError
+          ? "Read enabled skill"
+          : operationSummary(output),
     });
   }
 
@@ -171,7 +175,13 @@ async function workerExecutorExecute(
     const checks = execution?.completedCheckRuns() ?? [];
     const passed = checks.map((item) => item.check);
     if (!completion.summary) {
-      throw new Error("Worker ended without calling finish_task");
+      return reportFor(
+        taskSpec,
+        worker,
+        "failed",
+        "Worker ended without calling finish_task",
+        activity,
+      );
     }
     const summary = validateTaskResult(completion.summary, worker, taskSpec, passed);
     signal.throwIfAborted();
@@ -218,6 +228,7 @@ async function workerExecutorCreateSession(
     project ? createHistoryStore(project.database) : undefined,
     project?.database,
     project?.revision,
+    selectedSkills(self.pi, config, "worker", context),
   );
 }
 

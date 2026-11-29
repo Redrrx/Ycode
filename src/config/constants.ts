@@ -53,6 +53,7 @@ export const WORKER_LIMITS = {
 } as const;
 
 export const SUMMARIZER_LIMITS = {
+  skillReads: 8,
   providerRetries: 1,
   retryDelayMs: 2000,
   contextMargin: 1024,

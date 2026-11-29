@@ -8,6 +8,7 @@ import type {
 import type { ActivityLog } from "../activity/log.ts";
 import { recordReview } from "../activity/log.ts";
 import { createTaskActivity } from "../activity/task.ts";
+import { progressRows, showProgress } from "../activity/progress.ts";
 import type { WorkerEffort } from "../config/constants.ts";
 import type { RoleConfig } from "../config/load.ts";
 import type { TaskScheduler } from "../project/scheduler.ts";
@@ -67,7 +68,8 @@ function bindWorkflowController(self: WorkflowControllerData) {
     openProject: workflowControllerOpenProject.bind(undefined, self),
     getRoleConfiguration: workflowControllerGetRoleConfiguration.bind(undefined, self),
     setEffort: workflowControllerSetEffort.bind(undefined, self),
-    getChangeHistory: workflowControllerGetChangeHistory.bind(undefined, self),
+    getChangeHistory: () => self.project?.history,
+    getProgress: () => progressRows(self.project?.database),
     getProjectRevision: workflowControllerGetProjectRevision.bind(undefined, self),
     getProjectSnapshot: (workspace?: WorkspaceFacts) => self.project?.state.snapshot(workspace),
     captureResponse: workflowControllerCaptureResponse.bind(undefined, self),
@@ -115,10 +117,6 @@ function workflowControllerSetEffort(
   } else {
     self.project.preferences.setSummarizerEffort(effort);
   }
-}
-
-function workflowControllerGetChangeHistory(self: WorkflowControllerData) {
-  return self.project?.history;
 }
 
 function workflowControllerGetProjectRevision(self: WorkflowControllerData) {
@@ -305,6 +303,9 @@ async function workflowControllerRunTask(
     constraints: [...new Set([...self.project.database.constraints(), ...taskSpec.constraints])],
   };
   const config = workflowControllerGetRoleConfiguration(self);
+  if (context.hasUI) {
+    showProgress(context, progressRows(self.project.database));
+  }
   const activity = createTaskActivity(self.activity, execution, config, context.model?.id);
   const report = await self.worker.run(context, config, execution, activity, {
     database: self.project.database,

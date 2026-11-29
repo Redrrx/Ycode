@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { registerProgress } from "./activity/progress.ts";
 import { registerActivityInspector } from "./activity/inspect.ts";
 import { createActivityLog } from "./activity/log.ts";
 import { registerActivityRenderer } from "./activity/renderer.ts";
@@ -28,16 +29,18 @@ export default async function ycode(pi: ExtensionAPI) {
   registerMainGuards(pi, controller, active);
   registerSummarizer(pi, activity, () => controller.getRoleConfiguration(), active);
 
+  const chatLabel = ({ model, provider }: typeof config.worker) =>
+    provider && model ? `${provider}/${model}` : model || "not selected";
   const showRoles = (context: ExtensionContext) => {
     if (lifecycle.enabled() && context.hasUI) {
       const { worker, summarizer, decision } = controller.getRoleConfiguration();
       context.ui.setStatus(
         "roles",
-        `Main: ${context.model?.id ?? "not selected"} · Worker: ${worker.model || "not selected"} (${worker.effort ?? "effort unset"}) · Decision: ${decision.model || "not selected"} · Summarizer: ${summarizer.model || "not selected"} (${summarizer.effort ?? "effort unset"})`,
+        `Main: ${context.model?.id ?? "not selected"} · Worker: ${chatLabel(worker)} (${worker.effort ?? "effort unset"}) · Decision: ${decision.model || "not selected"} · Summarizer: ${chatLabel(summarizer)} (${summarizer.effort ?? "effort unset"})`,
       );
     }
   };
-  registerRoleCommands(pi, controller, showRoles);
+  registerRoleCommands(pi, controller, config, showRoles);
   pi.on("model_select", (_event, context) => showRoles(context));
   pi.on("session_start", (_event, context) => showRoles(context));
   pi.on("session_tree", (_event, context) => {
@@ -69,6 +72,7 @@ export default async function ycode(pi: ExtensionAPI) {
     const result = await controller.handleTurn(event, context);
     return active() ? result : undefined;
   });
+  registerProgress(pi, controller.getProgress, active);
   pi.registerMarkdownTransformer((markdown, context) => {
     if (!active() || context.messageType !== "assistant") {
       return markdown;

@@ -33,11 +33,14 @@ export function summaryText(response: AssistantMessage, signal: AbortSignal): st
   return text;
 }
 
-function responseStatus(response: AssistantMessage, signal: AbortSignal) {
+function responseStatus(response: AssistantMessage, signal: AbortSignal, request: Context) {
   if (signal.aborted || response.stopReason === "aborted") {
     return "cancelled";
   }
-  return response.stopReason === "stop" ? "success" : "error";
+  const readingSkill =
+    response.stopReason === "toolUse" &&
+    request.messages.some((m) => m.role === "system" && m.toolsAdded?.length);
+  return response.stopReason === "stop" || readingSkill ? "success" : "error";
 }
 
 export async function summaryRequest(
@@ -84,11 +87,12 @@ export async function summaryRequest(
       model: model.id,
       usage: capture.snapshot(response.usage),
     };
+    const status = responseStatus(response, options.signal, request);
     activity.finish(id, {
-      status: responseStatus(response, options.signal),
+      status,
       usage: call.usage,
       output:
-        response.stopReason === "stop"
+        status === "success"
           ? undefined
           : `Summarizer stopped (${response.stopReason}): ${response.errorMessage ?? "incomplete summary"}`,
     });

@@ -2,6 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { randomUUID } from "node:crypto";
 import type { ActivityLog } from "../activity/log.ts";
 import type { RoleConfig } from "../config/load.ts";
+import { selectedSkills } from "./skills.ts";
 import { summarize } from "./summarizer.ts";
 import { appendSummaryFiles, branchInput, compactionInput } from "./summary-input.ts";
 function failed(
@@ -42,13 +43,15 @@ export function registerSummarizer(
     }
     try {
       const input = compactionInput(event);
+      const config = configuration();
       const result = await summarize(
         context,
-        configuration(),
+        config,
         activity,
         input.prompt,
         event.signal,
         "Compaction",
+        selectedSkills(pi, config, "summarizer", context),
       );
       event.signal.throwIfAborted();
       return {
@@ -78,13 +81,15 @@ export function registerSummarizer(
     }
     try {
       const input = branchInput(event);
+      const config = configuration();
       const result = await summarize(
         context,
-        configuration(),
+        config,
         activity,
         input.prompt,
         event.signal,
         "Branch summary",
+        selectedSkills(pi, config, "summarizer", context),
       );
       event.signal.throwIfAborted();
       return {

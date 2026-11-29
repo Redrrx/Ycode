@@ -2,12 +2,12 @@
 
 Multi-model coding for Pi. Instead of one model reading files, editing code, running tests, and carrying every tool result into the next turn, Ycode splits the work:
 
-| Role       | Job                                                                                                                                         |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main       | The model you picked in Pi. Has no tools. Defines the task and its permissions, then accepts the result, requests a revision, or stops.     |
-| Worker     | Gets a fresh context for one task. Reads and edits files, runs authorized commands, and returns the useful answer with `finish_task`.       |
-| Decision   | Optional. Helps a Worker tool rank candidate files or references. Known-path reads and exact text searches skip it. It does not plan tasks. |
-| Summarizer | Runs when Pi compacts the conversation or you request a branch summary. It does not run after every task.                                   |
+| Role       | Job                                                                                                                                                |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Main       | The model you picked in Pi. Has no repository tools. Defines the task and its permissions, then accepts the result, requests a revision, or stops. |
+| Worker     | Gets a fresh context for one task. Reads and edits files, runs authorized commands, and returns the useful answer with `finish_task`.              |
+| Decision   | Optional. Helps a Worker tool rank candidate files or references. Known-path reads and exact text searches skip it. It does not plan tasks.        |
+| Summarizer | Runs when Pi compacts the conversation or you request a branch summary. It does not run after every task.                                          |
 
 ## One task
 
@@ -48,8 +48,10 @@ This avoids repeating source and tool output. It does not guarantee a cheaper ru
 pi install git:github.com/Redrrx/Ycode
 ```
 
-1. Start `pi` in your repo (or `/reload`). Run `/login worker` and `/login summarizer` to pick each model and enter its OpenRouter key. `/login decision` is optional.
+1. Start `pi` (or `/reload`). Use Pi’s `/login` for your provider. `/model` picks Main; `/model worker` and `/model summarizer` pick chat models. `/model decision` picks a classifier or turns Decision off. Role pickers list configured models first, with optional OpenRouter and OpenCode catalog searches. To use a separate OpenRouter key for a role, use `/login worker`, `/login summarizer`, or `/login decision`.
 2. Set effort per project, for example `/effort high worker` and `/effort low summarizer`. `/worker` and `/summarizer` list supported levels.
-3. Ask for a task, or ask for a plan and say when to run it. Check progress with `/activity`.
+3. Ask for a task, or ask for a plan and say when to run it. The task widget shows progress. `/tasks` lists all project tasks; `/activity` shows what ran.
+
+Use `/model <main|worker|summarizer> skills` to enable skills for that role’s current provider and model.
 
 Extension usage is blocked until Worker is configured, Decision Model is optional and skipped when absent. Use `/unload ycode` to unload the extension and restore normal Pi tools for this session. `/reload` enables it again.

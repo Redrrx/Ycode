@@ -6,6 +6,7 @@ import {
   createExtensionRuntime,
   type ExtensionContext,
   type ResourceLoader,
+  type Skill,
 } from "@earendil-works/pi-coding-agent";
 import type { TaskActivity } from "../activity/task.ts";
 import { requireEffort, WORKER_LIMITS } from "../config/constants.ts";
@@ -25,22 +26,46 @@ import { createTaskCompletion } from "../tools/finish.ts";
 import { installWorkerUsage } from "../usage/observer.ts";
 import type { TaskSpec } from "../workflow/protocol.ts";
 import { installWorkingContext } from "./context.ts";
-function workerResources(): ResourceLoader {
+import { createRoleProvider } from "./providers.ts";
+import { skillPrompt, skillTool } from "./skills.ts";
+function workerResources(skills: Skill[]): ResourceLoader {
   const runtime = createExtensionRuntime();
 
   return {
     getExtensions: () => ({ extensions: [], errors: [], runtime }),
-    getSkills: () => ({ skills: [], diagnostics: [] }),
+    getSkills: () => ({ skills, diagnostics: [] }),
     getPrompts: () => ({ prompts: [], diagnostics: [] }),
     getThemes: () => ({ themes: [], diagnostics: [] }),
     getAgentsFiles: () => ({ agentsFiles: [] }),
-    getSystemPrompt: workerPrompt,
+    getSystemPrompt: () => workerPrompt() + skillPrompt(skills),
     getSystemPromptSource: () => undefined,
     getAppendSystemPrompt: () => [],
     getAppendSystemPromptSources: () => [],
     extendResources: () => undefined,
     reload: async () => undefined,
   };
+}
+
+async function roleKey(
+  context: ExtensionContext,
+  role: "worker" | "decision",
+  source: string,
+  signal: AbortSignal,
+) {
+  const credentials = await context.modelRegistry
+    .getProviderAuth(source)
+    .catch((error: unknown) => {
+      signal.throwIfAborted();
+      if (role === "worker") {
+        throw error;
+      }
+      return undefined;
+    });
+  const key = credentials?.auth.apiKey;
+  if (!key && role === "worker") {
+    throw new Error(`Missing Worker credentials. Run /login ${source}.`);
+  }
+  return key;
 }
 
 async function workerRuntime(
@@ -55,25 +80,26 @@ async function workerRuntime(
     if (role === "decision" && !config.decision.model) {
       continue;
     }
-    const provider = context.modelRegistry.getProvider(role);
-    const credentials = await context.modelRegistry
-      .getProviderAuth(role)
-      .catch((error: unknown) => {
-        signal.throwIfAborted();
-        if (role === "decision") {
-          return undefined;
-        }
-        throw error;
-      });
-    if (!provider || !credentials?.auth.apiKey) {
+    const source = config[role].provider;
+    const providerId = source ?? role;
+    const provider = context.modelRegistry.getProvider(providerId);
+    if (!provider) {
       if (role === "decision") {
         continue;
       }
-      throw new Error(`Missing ${role} credentials. Run /login ${role}.`);
+      throw new Error(`Worker provider unavailable: ${providerId}`);
     }
-
-    runtime.registerNativeProvider(provider);
-    await runtime.setRuntimeApiKey(role, credentials.auth.apiKey);
+    if (source && !(role === "decision" && source === "openrouter")) {
+      runtime.registerNativeProvider(provider);
+      continue;
+    }
+    const key = await roleKey(context, role, providerId, signal);
+    if (key) {
+      runtime.registerNativeProvider(
+        source ? createRoleProvider(provider, role, config) : provider,
+      );
+      await runtime.setRuntimeApiKey(role, key);
+    }
   }
 
   return runtime;
@@ -90,12 +116,13 @@ export async function createWorker(
   history?: HistoryStore,
   database?: ProjectDatabase,
   revision = 1,
+  skills: Skill[] = [],
 ) {
   if (!config.worker.model) {
-    throw new Error("Choose a model with /login worker before starting a task.");
+    throw new Error("Choose a model with /model worker before starting a task.");
   }
   const runtime = await workerRuntime(context, config, signal);
-  const model = runtime.getModel("worker", config.worker.model);
+  const model = runtime.getModel(config.worker.provider ?? "worker", config.worker.model);
   if (!model) {
     throw new Error(`Worker model is unavailable: ${config.worker.model}`);
   }
@@ -115,12 +142,15 @@ export async function createWorker(
   const completion = createTaskCompletion(taskSpec, () =>
     (execution?.completedCheckRuns() ?? []).map((item) => item.check),
   );
-  const customTools = createWorkerTools(config, taskSpec, activity, exploration, journal, {
-    history,
-    directories: database ? { store: createDirectoryStore(database), revision } : undefined,
-    execution,
-    completion,
-  });
+  const customTools = [
+    ...createWorkerTools(config, taskSpec, activity, exploration, journal, {
+      history,
+      directories: database ? { store: createDirectoryStore(database), revision } : undefined,
+      execution,
+      completion,
+    }),
+    ...(skills.length ? [skillTool(() => skills)] : []),
+  ];
   const tools = customTools.map((tool) => tool.name);
 
   signal.throwIfAborted();
@@ -129,7 +159,7 @@ export async function createWorker(
     model,
     modelRuntime: runtime,
     thinkingLevel: requireEffort("worker", model, config.worker.effort),
-    resourceLoader: workerResources(),
+    resourceLoader: workerResources(skills),
     sessionManager: SessionManager.inMemory(context.cwd),
     settingsManager: SettingsManager.inMemory({
       compaction: { enabled: false },

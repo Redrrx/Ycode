@@ -13,15 +13,16 @@ export function createTaskDecisionClient(
   signal: AbortSignal,
   unavailable = false,
 ): DecisionClient {
-  const model = config.decision.model
-    ? context.modelRegistry.findOfType("classifier", "decision", config.decision.model)
-    : undefined;
+  const source = config.decision.provider;
+  const provider = !source || source === "openrouter" ? "decision" : source;
+  const model =
+    config.decision.model && context.modelRegistry.getProviderAuthStatus(provider).configured
+      ? context.modelRegistry.findOfType("classifier", provider, config.decision.model)
+      : undefined;
   const decisions = createDecisionClient(
     (input, requestSignal) => {
       if (!model) {
-        throw new Error(
-          `Configured decision classifier is unavailable: decision/${config.decision.model}. Check provider registration and /login decision.`,
-        );
+        throw new Error(`Decision classifier unavailable: ${provider}/${config.decision.model}.`);
       }
       return context.modelRegistry.classify(model, input, { signal: requestSignal });
     },

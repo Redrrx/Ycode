@@ -54,7 +54,7 @@ async function fileEditorExecute(
   const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
   try {
     if (self.taskSpec.mode !== "edit") {
-      throw new Error("This task does not authorize mutations");
+      return failure("This task does not authorize mutations");
     }
     combined.throwIfAborted();
     const prepared = await prepareMutation(context.cwd, mutation, combined);
@@ -63,13 +63,13 @@ async function fileEditorExecute(
       mutation.operation === "edit" &&
       self.sourceHashes.get(prepared.path) !== sourceHash(Buffer.from(prepared.before))
     ) {
-      throw new Error(
+      return failure(
         "File has not been inspected or changed since inspection. Use code_inspect before editing; no file changed.",
       );
     }
     const proposal = JSON.stringify(mutation.proposal);
     if (Buffer.byteLength(prepared.before + proposal) > MUTATION_LIMITS.inputBytes) {
-      throw new Error(
+      return failure(
         `Mutation input exceeds ${MUTATION_LIMITS.inputBytes / 1024} KiB; use a smaller change.`,
       );
     }

@@ -1,11 +1,17 @@
 import eslint from "@eslint/js";
 import prettier from "eslint-config-prettier";
 import tseslint from "typescript-eslint";
+import noLocallyCaughtThrow from "./scripts/eslint/no-locally-caught-throw.mjs";
 
 export default tseslint.config(
   {
     ignores: ["node_modules/**"],
     linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: "error" },
+  },
+  {
+    files: ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.mjs", "*.config.mjs"],
+    plugins: { ycode: { rules: { "no-locally-caught-throw": noLocallyCaughtThrow } } },
+    rules: { "ycode/no-locally-caught-throw": "error" },
   },
   {
     files: ["scripts/**/*.mjs", "*.config.mjs"],

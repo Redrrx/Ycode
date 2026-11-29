@@ -1,6 +1,7 @@
 import type {
   Api,
   ApiKeyAuth,
+  AuthInteraction,
   ClassifierApi,
   ClassifierModel,
   Model,
@@ -13,6 +14,7 @@ import { z } from "zod";
 import type { RoleConfig } from "../config/load.ts";
 import { saveRoleModel } from "../config/load.ts";
 import { decisionClassifier, decisionModels } from "./decision-provider.ts";
+import { searchModels } from "./model-picker.ts";
 type Role = "worker" | "decision" | "summarizer";
 type RoleModel = Model<Api> | ClassifierModel<ClassifierApi>;
 
@@ -41,6 +43,41 @@ function openRouterDefaults(options: SimpleStreamOptions = {}): SimpleStreamOpti
   };
 }
 
+async function chooseLoginModel(
+  role: Role,
+  catalog: readonly RoleModel[],
+  interaction: AuthInteraction,
+) {
+  const search = ":search";
+  const select = (models: readonly RoleModel[], offerSearch: boolean) =>
+    interaction.prompt({
+      type: "select",
+      message: `Choose the ${role} model`,
+      signal: interaction.signal,
+      options: [
+        ...(offerSearch ? [{ id: search, label: "Search OpenRouter models…" }] : []),
+        ...models.map(({ id }) => ({ id, label: id })),
+      ],
+    });
+  let model = await select(catalog, catalog.length > 1);
+  if (model === search) {
+    const query = await interaction.prompt({
+      type: "text",
+      message: "Search OpenRouter models (name or ID)",
+      signal: interaction.signal,
+    });
+    const matches = searchModels(catalog, query);
+    if (!matches.length) {
+      throw new Error(`No models matched. Run /login ${role} again.`);
+    }
+    model = await select(matches, false);
+  }
+  if (!catalog.some((item) => item.id === model)) {
+    throw new Error(`Unknown ${role} model: ${model}`);
+  }
+  return model;
+}
+
 function roleAuthentication(
   role: Role,
   catalog: readonly RoleModel[],
@@ -50,15 +87,7 @@ function roleAuthentication(
     name: `${role} OpenRouter API key`,
 
     async login(interaction) {
-      const model = await interaction.prompt({
-        type: "select",
-        message: `Choose the ${role} model`,
-        options: catalog.map(({ id }) => ({ id, label: id })),
-        signal: interaction.signal,
-      });
-      if (!catalog.some(({ id }) => id === model)) {
-        throw new Error(`Unknown ${role} model: ${model}`);
-      }
+      const model = await chooseLoginModel(role, catalog, interaction);
       const value = await interaction.prompt({
         type: "secret",
         message: `OpenRouter API key for ${role}`,
@@ -72,6 +101,7 @@ function roleAuthentication(
       }
 
       await saveRoleModel(role, model);
+      delete config[role].provider;
       config[role].model = model;
       return { type: "api_key", key };
     },
@@ -90,11 +120,16 @@ function roleAuthentication(
   };
 }
 
-function createRoleProvider(upstream: Provider, role: Role, config: RoleConfig): Provider {
+export function createRoleProvider(upstream: Provider, role: Role, config: RoleConfig): Provider {
   const catalog = role === "decision" ? decisionModels(upstream) : upstream.getModels();
   const selected = () =>
     catalog
-      .filter((item) => item.id === config[role].model)
+      .filter(
+        (item) =>
+          (!config[role].provider ||
+            (role === "decision" && config.decision.provider === "openrouter")) &&
+          item.id === config[role].model,
+      )
       .map((item) => ({ ...item, provider: role }));
   const classifyDecision = decisionClassifier(upstream);
 

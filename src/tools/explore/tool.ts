@@ -180,9 +180,20 @@ async function searchToolsExecute(
   signal?: AbortSignal,
 ) {
   let decisions: DecisionClient | undefined;
+  const failure = (message: string) => ({
+    content: [
+      {
+        type: "text" as const,
+        text: `${message}\nWorkspace root: ${context.cwd}. Paths are relative to this root; parent traversal is prohibited.`,
+      },
+    ],
+    details: undefined,
+    isError: true,
+    usage: inspectionUsage(decisions),
+  });
   try {
     if (!request.target.trim()) {
-      throw new Error("A target is required");
+      return failure("A target is required");
     }
     const combined = AbortSignal.any([
       AbortSignal.timeout(LIMITS.deadlineMs),
@@ -224,17 +235,7 @@ async function searchToolsExecute(
       usage: inspectionUsage(decisions),
     };
   } catch (error) {
-    return {
-      content: [
-        {
-          type: "text" as const,
-          text: `${error instanceof Error ? error.message : String(error)}\nWorkspace root: ${context.cwd}. Paths are relative to this root; parent traversal is prohibited.`,
-        },
-      ],
-      details: undefined,
-      isError: true,
-      usage: inspectionUsage(decisions),
-    };
+    return failure(error instanceof Error ? error.message : String(error));
   }
 }
 

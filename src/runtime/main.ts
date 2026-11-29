@@ -1,11 +1,17 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type {
+  ContextWithSystemEvent,
+  ExtensionAPI,
+  ExtensionContext,
+  Skill,
+} from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 import { requireEffort, SESSION_ENTRIES } from "../config/constants.ts";
 import { parseProjectAction } from "../project/schema.ts";
 import { inspectWorkspace, type WorkspaceFacts } from "../project/workspace.ts";
 import { mainPrompt, reviewPrompt } from "../prompts.ts";
 import type { WorkflowController } from "../workflow/controller.ts";
+import { selectedSkills, skillPrompt, skillReader, skillTool } from "./skills.ts";
 import { stripWorkflow } from "../workflow/protocol.ts";
 export function mainResponseText(text: string, reviewing = false): string {
   if (!text.includes("<workflow>") && !text.includes("</workflow>")) {
@@ -75,21 +81,21 @@ export function registerWorkerGuard(
     };
     const { worker } = controller.getRoleConfiguration();
     if (!worker.model) {
-      return block("Choose a Worker model with /login worker.");
+      return block("Choose a Worker model with /model worker.");
     }
     if (!ready()) {
       return block(
         "Ycode storage is unavailable. Fix the startup error and /reload, or /unload ycode to use normal Pi.",
       );
     }
-    const model = context.modelRegistry.find("worker", worker.model);
+    const provider = worker.provider ?? "worker";
+    const model = context.modelRegistry.find(provider, worker.model);
     if (!model) {
-      return block("Worker model unavailable. Run /login worker.");
+      return block("Worker model unavailable. Run /model worker.");
     }
     try {
-      const credentials = await context.modelRegistry.getProviderAuth("worker");
-      if (!credentials?.auth.apiKey) {
-        return block("Missing Worker credentials. Run /login worker.");
+      if (!context.modelRegistry.hasConfiguredAuth(model)) {
+        return block(`Missing Worker credentials. Run /login ${provider}.`);
       }
       requireEffort("worker", model, worker.effort);
     } catch (error) {
@@ -103,8 +109,13 @@ function stateSections(
   sections: Record<string, string | null> | undefined,
   project: unknown,
   review: string,
+  skills: Skill[],
 ) {
   const result = { ...sections };
+  delete result.skills;
+  if (skills.length) {
+    result.skills = skillPrompt(skills);
+  }
   delete result.project_state;
   delete result.worker_review;
   if (project) {
@@ -116,57 +127,76 @@ function stateSections(
   return result;
 }
 
-export function registerMainGuards(
-  pi: ExtensionAPI,
-  controller: WorkflowController,
-  enabled: () => boolean,
-): void {
-  let workspace: WorkspaceFacts | undefined;
-  pi.on("before_agent_start", async (event, context) => {
-    if (!enabled()) {
-      return;
-    }
-    pi.setActiveTools([]);
-    controller.startRequest();
-    workspace = await inspectWorkspace(context.cwd);
-
-    event.systemPromptOptions.customPrompt = mainPrompt();
-    event.systemPromptOptions.forceSystemPrompt = undefined;
-    event.systemPromptOptions.selectedTools = [];
-  });
-  pi.on("context_with_system", (event) => {
-    if (!enabled()) {
-      return;
-    }
-    const lastSystem = event.messages.findLastIndex((message) => message.role === "system");
-    const lastResult = event.messages.findLastIndex(
+function currentEntries(messages: ContextWithSystemEvent["messages"], revision?: number) {
+  return {
+    lastSystem: messages.findLastIndex((message) => message.role === "system"),
+    lastResult: messages.findLastIndex(
       (message) =>
         message.role === "custom" &&
         message.customType === SESSION_ENTRIES.workerResult &&
         z.string().safeParse(message.content).data?.startsWith("Worker result"),
-    );
-    const revision = controller.getProjectRevision();
-    const lastState = event.messages.findLastIndex(
+    ),
+    lastState: messages.findLastIndex(
       (message) =>
         message.role === "custom" &&
         message.customType === SESSION_ENTRIES.workflowState &&
         revision !== undefined &&
         z.object({ stateRevision: z.number() }).safeParse(message.details).data?.stateRevision ===
           revision,
+    ),
+  };
+}
+
+export function registerMainGuards(
+  pi: ExtensionAPI,
+  controller: WorkflowController,
+  enabled: () => boolean,
+): void {
+  let workspace: WorkspaceFacts | undefined;
+  let discovered: Skill[] = [];
+  const mainSkills = (context: ExtensionContext) =>
+    enabled()
+      ? selectedSkills(pi, controller.getRoleConfiguration(), "main", context, discovered)
+      : [];
+  pi.registerTool(skillTool(mainSkills));
+  pi.on("before_agent_start", async (event, context) => {
+    if (!enabled()) {
+      return;
+    }
+    discovered = event.systemPromptOptions.skills;
+    const tools = mainSkills(context).length ? [skillReader.name] : [];
+    pi.setActiveTools(tools);
+    controller.startRequest();
+    workspace = await inspectWorkspace(context.cwd);
+
+    event.systemPromptOptions.customPrompt = mainPrompt();
+    event.systemPromptOptions.forceSystemPrompt = undefined;
+    event.systemPromptOptions.skills = [];
+    event.systemPromptOptions.selectedTools = tools;
+  });
+  pi.on("context_with_system", (event, context) => {
+    if (!enabled()) {
+      return;
+    }
+    const { lastSystem, lastResult, lastState } = currentEntries(
+      event.messages,
+      controller.getProjectRevision(),
     );
     const snapshot = controller.getProjectSnapshot(workspace);
+    const skills = mainSkills(context);
     return {
       messages: event.messages
         .map((message, index) =>
           message.role === "system"
             ? {
                 ...message,
-                toolsAdded: [],
+                toolsAdded: index === lastSystem && skills.length ? [skillReader] : [],
                 toolsRemoved: [],
                 sections: stateSections(
                   message.sections,
                   index === lastSystem ? snapshot : undefined,
                   index === lastSystem ? reviewPrompt(controller.getPendingReview()) : "",
+                  index === lastSystem ? skills : [],
                 ),
               }
             : message,
@@ -179,13 +209,14 @@ export function registerMainGuards(
         ),
     };
   });
-  pi.on("tool_call", () => {
-    if (!enabled()) {
+  pi.on("tool_call", (event) => {
+    if (!enabled() || event.toolName === skillReader.name) {
       return;
     }
     return {
       block: true,
-      reason: "Main is tool-free. Delegate repository work through the workflow protocol.",
+      reason:
+        "Main has no repository tools. Delegate repository work through the workflow protocol.",
     };
   });
 }

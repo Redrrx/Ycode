@@ -50,13 +50,12 @@
     "typescript-eslint": "8.72.2"
   },
   "allowScripts": {
-    "@ast-grep/cli": true,
-    "better-sqlite3": true
+    "@ast-grep/cli": true
   },
   "dependencies": {
     "@ast-grep/cli": "0.51.1",
     "@vscode/ripgrep": "1.18.0",
-    "better-sqlite3": "12.8.0",
+    "better-sqlite3": "13.2.0",
     "drizzle-orm": "0.45.4",
     "typescript": "5.9.3",
     "zod": "4.6.7"

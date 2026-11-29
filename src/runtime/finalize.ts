@@ -1,6 +1,7 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { TOOL_NAMES } from "../config/constants.ts";
 import type { TaskSpec } from "../workflow/protocol.ts";
+import { skillReader } from "./skills.ts";
 import { parseReportJson } from "./report-json.ts";
 import {
   commandRunId,
@@ -33,6 +34,7 @@ export function validateTaskResult(
     (message) =>
       message.role === "toolResult" &&
       message.toolName !== TOOL_NAMES.finish &&
+      message.toolName !== skillReader.name &&
       (!message.isError ||
         (message.toolName === TOOL_NAMES.command && recordedCommand(message.details))),
   );
