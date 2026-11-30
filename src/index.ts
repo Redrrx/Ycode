@@ -14,9 +14,13 @@ import {
 import { registerRoleProviders } from "./runtime/providers.ts";
 import { registerRoleCommands } from "./runtime/role-command.ts";
 import { registerSummarizer } from "./runtime/summarizer-hooks.ts";
+import { isUnloadingYcode } from "./runtime/unload.ts";
 import { registerUsageReports } from "./usage/report.ts";
 import { createWorkflowController } from "./workflow/controller.ts";
 export default async function ycode(pi: ExtensionAPI) {
+  if (isUnloadingYcode()) {
+    return;
+  }
   const config = await loadConfig();
   registerRoleProviders(pi, config);
   const activity = createActivityLog(pi);
@@ -36,12 +40,13 @@ export default async function ycode(pi: ExtensionAPI) {
       const { worker, summarizer, decision } = controller.getRoleConfiguration();
       context.ui.setStatus(
         "roles",
-        `Main: ${context.model?.id ?? "not selected"} · Worker: ${chatLabel(worker)} (${worker.effort ?? "model default"}) · Decision: ${decision.model || "not selected"} · Summarizer: ${chatLabel(summarizer)} (${summarizer.effort ?? "model default"})`,
+        `Main: ${context.model?.id ?? "not selected"} (${pi.getThinkingLevel()}) · Worker: ${chatLabel(worker)} (${worker.effort ?? "model default"}) · Decision: ${decision.model || "not selected"} · Summarizer: ${chatLabel(summarizer)} (${summarizer.effort ?? "model default"})`,
       );
     }
   };
   registerRoleCommands(pi, controller, config, showRoles);
   pi.on("model_select", (_event, context) => showRoles(context));
+  pi.on("thinking_level_select", (_event, context) => showRoles(context));
   pi.on("session_start", (_event, context) => showRoles(context));
   pi.on("session_tree", (_event, context) => {
     if (!active()) {

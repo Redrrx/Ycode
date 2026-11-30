@@ -19,6 +19,34 @@ function selectedModel(role: Role, config: RoleConfig, context: ExtensionContext
   return model;
 }
 
+async function configureMainEffort(pi: ExtensionAPI, context: ExtensionContext, level?: string) {
+  const model = context.model;
+  if (!model) {
+    context.ui.notify("Choose Main’s model with /model first.", "error");
+    return;
+  }
+  const levels = getSupportedThinkingLevels(model);
+  const status = `Main: ${model.provider}/${model.id} · effort: ${pi.getThinkingLevel()}`;
+  if (!level && !context.hasUI) {
+    context.ui.notify(`${status}\nSupported: ${levels.join(", ")}`, "info");
+    return;
+  }
+  const selected = level ?? (await context.ui.select(status, levels));
+  if (!selected) {
+    return;
+  }
+  const parsed = effortSchema.safeParse(selected);
+  if (!parsed.success || !levels.includes(parsed.data)) {
+    context.ui.notify(`Unsupported Main effort. Supported: ${levels.join(", ")}`, "error");
+    return;
+  }
+  pi.setThinkingLevel(parsed.data);
+  context.ui.notify(
+    `Main: ${model.provider}/${model.id} · effort: ${pi.getThinkingLevel()}`,
+    "info",
+  );
+}
+
 export function registerRoleCommands(
   pi: ExtensionAPI,
   controller: WorkflowController,
@@ -62,14 +90,18 @@ export function registerRoleCommands(
   }
   registerModelCommand(pi, config, refresh);
   pi.registerCommand("effort", {
-    description: "Set project effort: /effort <level> <worker|summarizer>",
+    description: "Choose Main’s effort, or /effort <level> [main|worker|summarizer]",
     async handler(args, context) {
-      const [level, role, ...rest] = args.trim().split(/\s+/u);
-      if (!level || (role !== "worker" && role !== "summarizer") || rest.length) {
-        context.ui.notify("Usage: /effort <level> <worker|summarizer>", "error");
+      const [level, role, ...rest] = args.trim().split(/\s+/u).filter(Boolean);
+      if (!rest.length && (!role || role === "main")) {
+        await configureMainEffort(pi, context, level === "main" && !role ? undefined : level);
         return;
       }
-      await configure(role, `effort ${level}`, context);
+      if (!rest.length && (role === "worker" || role === "summarizer")) {
+        await configure(role, `effort ${level}`, context);
+        return;
+      }
+      context.ui.notify("Usage: /effort <level> [main|worker|summarizer]", "error");
     },
   });
 }

@@ -56,7 +56,7 @@ pi
 
 ## Commands
 
-Select a Worker model before your first task. Worker and Summarizer use the selected model’s default effort unless you set an override. Roles can use your existing Pi provider login.
+Select a Worker model before your first task. `/effort high` sets Main’s thinking level for this session. Pi’s built-in `/thinking` also works after unloading Ycode. Worker and Summarizer use their model’s default effort unless you set a role override. Roles can use your existing Pi provider login.
 
 | Command                  | What it does                                                                  |
 | ------------------------ | ----------------------------------------------------------------------------- |
@@ -64,7 +64,8 @@ Select a Worker model before your first task. Worker and Summarizer use the sele
 | `/model`                 | Select Main.                                                                  |
 | `/model worker`          | Select the model that reads files, edits code, and runs commands.             |
 | `/worker`, `/summarizer` | Show the selected model, current effort, and supported effort levels.         |
-| `/effort <level> <role>` | Override effort for `worker` or `summarizer`.                                 |
+| `/effort`                | Pick the thinking level for Pi’s current Main model.                          |
+| `/effort <level> [role]` | Set Main’s session effort (default) or a `worker` or `summarizer` override.   |
 | `/model summarizer`      | Select the model for compaction and branch summaries.                         |
 | `/model decision`        | Select a classifier or disable Decision.                                      |
 | `/login <role>`          | Set a separate OpenRouter key for `worker`, `summarizer`, or `decision`.      |
@@ -74,7 +75,7 @@ Select a Worker model before your first task. Worker and Summarizer use the sele
 | `/cost last`             | Show token usage and cost by role for the last completed request.             |
 | `/usage`                 | Show session token usage and cost by role.                                    |
 | `/ycodedebug`            | Toggle Pi’s detailed usage footer.                                            |
-| `/unload ycode`          | Disable Ycode for this session and restore Pi’s tools.                        |
+| `/unload ycode`          | Reload Pi without Ycode’s commands, tools, providers, or UI.                  |
 | `/reload`                | Reload Pi extensions. Use this to enable Ycode after unloading it.            |
 
 ## Local storage

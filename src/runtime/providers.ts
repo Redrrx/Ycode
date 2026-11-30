@@ -167,7 +167,13 @@ export function registerRoleProviders(pi: ExtensionAPI, config: RoleConfig): voi
     throw new Error("Pi's OpenRouter provider is unavailable");
   }
 
-  for (const role of ["worker", "decision", "summarizer"] as const) {
+  const roles = ["worker", "decision", "summarizer"] as const;
+  for (const role of roles) {
     pi.registerProvider(createRoleProvider(upstream, role, config));
   }
+  pi.on("session_shutdown", () => {
+    for (const role of roles) {
+      pi.unregisterProvider(role);
+    }
+  });
 }

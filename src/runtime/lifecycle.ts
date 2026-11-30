@@ -3,6 +3,7 @@ import type { ActivityLog } from "../activity/log.ts";
 import { registerDebugFooter } from "../usage/footer.ts";
 import type { WorkflowController } from "../workflow/controller.ts";
 import { installModelAliases } from "./model-command.ts";
+import { reloadWithoutYcode } from "./unload.ts";
 import { registerWorkerGuard, reportSetupError } from "./main.ts";
 
 export function registerLifecycle(
@@ -17,16 +18,13 @@ export function registerLifecycle(
   let restoreEditor: (() => void) | undefined;
   const active = () => enabled && ready;
   const footer = registerDebugFooter(pi, active);
-  const restoreTools = () => {
-    if (previousTools) {
-      pi.setActiveTools(previousTools);
-    }
-  };
   const dispose = () =>
     (disposal ??= controller.dispose().finally(() => {
       footer.restore();
       restoreEditor?.();
-      restoreTools();
+      if (previousTools) {
+        pi.setActiveTools(previousTools);
+      }
     }));
   registerWorkerGuard(
     pi,
@@ -55,8 +53,14 @@ export function registerLifecycle(
       event.aborted ? "Execution cancelled; resume explicitly" : "Run paused; resume explicitly",
     );
   });
-  pi.on("session_shutdown", async () => {
-    await dispose();
+  pi.on("session_shutdown", async (_event, context) => {
+    enabled = false;
+    try {
+      await dispose();
+    } finally {
+      context.ui.setStatus("roles", undefined);
+      context.ui.setWidget("ycode-tasks", undefined);
+    }
   });
   pi.registerCommand("unload", {
     description: "Disable Ycode for this session: /unload ycode",
@@ -66,17 +70,18 @@ export function registerLifecycle(
         return;
       }
       enabled = false;
-      context.abort();
       try {
         controller.pauseRun("Ycode unloaded; resume explicitly");
-        await context.waitForIdle();
-        await dispose();
+        if (!context.isIdle()) {
+          context.abort();
+          await context.waitForIdle();
+        }
+        context.ui.notify("Reloading Pi without Ycode. Use /reload to enable it again.", "info");
+        await reloadWithoutYcode(context);
       } finally {
-        restoreTools();
-        context.ui.setStatus("roles", undefined);
-        context.ui.setWidget("ycode-tasks", undefined);
+        // Pi can refuse a reload before shutdown. Keep the existing runtime usable in that case.
+        enabled = !disposal;
       }
-      context.ui.notify("Ycode disabled for this session. /reload to enable it again.", "info");
     },
   });
   return { active, enabled: () => enabled };
