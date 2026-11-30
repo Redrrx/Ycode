@@ -11,7 +11,7 @@ import { commandShell, createCommandRunner, probePort } from "../../runtime/comm
 import type { TaskSpec } from "../../workflow/protocol.ts";
 import type { SearchState } from "../explore/state.ts";
 import type { Request } from "./diagnostics.ts";
-import { fitCommandResult, inspectDiagnostics, writableRequest } from "./diagnostics.ts";
+import { inspectDiagnostics, writableRequest } from "./diagnostics.ts";
 interface ExecutionToolsData {
   readonly runner: CommandRunner;
   readonly config: RoleConfig;
@@ -182,14 +182,12 @@ async function executionToolsCommandResult(
   self.state.decisionUnavailable ||= decisions.unavailable;
   const data = {
     ...result,
-    command: result.command.slice(0, 240),
     ...diagnostic,
-    tail: tail.slice(-4000),
+    tail,
     warnings: [...(diagnostic?.warnings ?? []), ...decisions.warnings],
     completedChecks: executionToolsCompletedChecks(self),
     completedCheckRuns: executionToolsCompletedCheckRuns(self),
   };
-  fitCommandResult(data);
   return {
     content: [{ type: "text" as const, text: JSON.stringify(data) }],
     details: data,
@@ -210,7 +208,6 @@ async function executionToolsProcess(
     await self.runner.stop(id);
   }
   const run = self.store.result(id);
-  run.command = run.command.slice(0, 240);
   if (action === "probe") {
     if (!port || !self.runner.canProbe(id)) {
       throw new Error(

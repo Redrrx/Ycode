@@ -1,6 +1,6 @@
 import type { AgentSession, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { TaskActivity } from "../activity/task.ts";
-import { REPORT_LIMITS } from "../config/constants.ts";
+import { REPORT_LIMITS, TOOL_NAMES } from "../config/constants.ts";
 import type { RoleConfig } from "../config/load.ts";
 import type { ProjectDatabase } from "../project/database.ts";
 import type { RecordedCheck } from "../project/execution.ts";
@@ -47,14 +47,13 @@ function operationResults(session: AgentSession): WorkerReport["operations"] {
       .filter((block) => block.type === "text")
       .map((block) => block.text)
       .join("\n");
-    operations.push({
-      tool: message.toolName,
-      failed: message.isError,
-      output:
-        message.toolName === skillReader.name && !message.isError
-          ? "Read enabled skill"
-          : operationSummary(output),
-    });
+    let summary = operationSummary(output);
+    if (message.toolName === TOOL_NAMES.readResult) {
+      summary = "Read stored result";
+    } else if (message.toolName === skillReader.name && !message.isError) {
+      summary = "Read enabled skill";
+    }
+    operations.push({ tool: message.toolName, failed: message.isError, output: summary });
   }
 
   return operations;
@@ -165,13 +164,14 @@ async function workerExecutorExecute(
     const abort = () => worker.agent.abort();
     signal.addEventListener("abort", abort, { once: true });
     removeListener = () => signal.removeEventListener("abort", abort);
-    workerExecutorObserve(worker, context, activity);
+    workerExecutorObserve(worker, context, activity, config.worker.effort);
     signal.throwIfAborted();
     await worker.prompt(
       taskPrompt(taskSpec, created.workspaces) +
         (project ? `\nTask revision: ${project.revision}${project.checkpoint}` : ""),
     );
     signal.throwIfAborted();
+    created.archive.assertHealthy();
     const checks = execution?.completedCheckRuns() ?? [];
     const passed = checks.map((item) => item.check);
     if (!completion.summary) {
@@ -246,6 +246,7 @@ function workerExecutorObserve(
   session: AgentSession,
   context: ExtensionContext,
   activity: TaskActivity,
+  effort: RoleConfig["worker"]["effort"],
 ): void {
   let calls = 0;
 
@@ -256,7 +257,7 @@ function workerExecutorObserve(
       if (context.hasUI) {
         context.ui.setStatus(
           "worker",
-          `Worker · ${session.thinkingLevel} · ${event.toolName} · call ${calls}`,
+          `Worker · ${effort ?? "model default"} · ${event.toolName} · call ${calls}`,
         );
       }
     }

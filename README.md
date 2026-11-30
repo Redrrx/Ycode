@@ -1,57 +1,82 @@
 # Ycode
 
-Multi-model coding for Pi. Instead of one model reading files, editing code, running tests, and carrying every tool result into the next turn, Ycode splits the work:
+Ycode is a Pi extension that separates planning and review from repository work. Pi’s current model acts as Main. You choose a Worker model to read files, edit code, and run tests.
 
-| Role       | Job                                                                                                                                                |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main       | The model you picked in Pi. Has no repository tools. Defines the task and its permissions, then accepts the result, requests a revision, or stops. |
-| Worker     | Gets a fresh context for one task. Reads and edits files, runs authorized commands, and returns the useful answer with `finish_task`.              |
-| Decision   | Optional. Helps a Worker tool rank candidate files or references. Known-path reads and exact text searches skip it. It does not plan tasks.        |
-| Summarizer | Runs when Pi compacts the conversation or you request a branch summary. It does not run after every task.                                          |
+## Roles
 
-## One task
+| Role       | Job                                                                                                  |
+| ---------- | ---------------------------------------------------------------------------------------------------- |
+| Main       | Assigns one task at a time and reviews the answer, changes, and check results.                       |
+| Worker     | Reads and edits files, runs authorized commands, and returns its answer through `finish_task`.       |
+| Decision   | Optional classifier for Worker tools. Ranks files, source excerpts, references, and error locations. |
+| Summarizer | Summarizes older conversation history during compaction or when you request a branch summary.        |
+
+### Optional role .MD files
+
+Put these files directly in `Project/`, the folder where you run `pi`:
+
+- `Project/MAIN.MD` tells Main how to plan and review work.
+- `Project/WORKER.MD` tells Worker how to write and test code.
+- `Project/SUMMARIZER.MD` tells Summarizer what to keep in summaries.
+
+## Example: build a custom CRM
+
+**Project goal:** Build a CRM where each sales team can manage customer records, track deals, and schedule follow-ups without exposing its data to other teams.
+
+**Stack:**
+
+- **Backend:** Go with Gin for HTTP endpoints and GORM for PostgreSQL queries and transactions.
+- **Frontend:** React with TypeScript. Zod validates forms and API responses. TanStack Query manages server data, TanStack Table renders record lists, and Zustand stores local UI state such as selected filters.
+- **UI:** Tailwind CSS handles layout. A shared MUI theme defines component colors, typography, and spacing.
+
+**Core features:** Team sign-in and roles, company and contact records, lead intake and assignment, search and filtering, a deal pipeline, activity history, follow-up tasks, and sales reports.
 
 ```text
-You: Fix CSV quoting and run the CSV tests.
-  |
-  v
-Main assigns one edit task: fix quoting, run the named test.
-  |
-  v
-Worker finds the writer, reads it, edits it, runs the test.
-  |    If a search needs ranking, the tool asks Decision.
-  v
-finish_task returns the answer. Ycode records the test exit code.
-  |
-  v
-Main gives an explicit verdict for that task and revision.
-  | accept: done, or the scheduler picks the next authorized task
-  | revise: save feedback; a plan run pauses until you resume it
-  | stop: no next task
+CRM
+|-- M1  Team accounts
+|   |-- T1  Add sign-in, team roles, and PostgreSQL migrations.
+|   `-- T2  Build team-scoped company endpoints and a React company list (needs T1).
+|-- M2  Contacts and leads (needs M1)
+|   `-- T3  Add contact records, lead intake, owner assignment, search, and filters.
+|-- M3  Sales pipeline and activities (needs M2)
+|   |-- T4  Convert a lead into a deal and save its audit event in one transaction.
+|   |-- T5  Build the deal board and sales reports by stage and owner (needs T4).
+|   `-- T6  Add notes, activity history, and follow-up tasks to deal records (needs T4).
+`-- M4  Release (needs M3)
+    |-- T7  Deploy the API and frontend to staging and test PostgreSQL restore.
+    `-- T8  Verify the release on a fresh installation (needs T1 through T7).
 ```
 
-## When Decision helps
-
-If a search for the CSV writer turns up several files or references, Decision can rank which ones the Worker should inspect first. The Worker still reads the code. Reading a known path or searching for exact text does not call Decision.
-
-The decision model's choices are best-effort; misleading code can make them wrong.
-
-## Where tokens go
-
-Main gets the Worker’s result and compact project state, not the full tool transcript. Worker gets its task, relevant prerequisites, and checks, not the whole backlog. Within a Worker request, an identical source excerpt can be replaced by a reference if the full copy is still in context. A later task may need to read that file again.
-
-This avoids repeating source and tool output. It does not guarantee a cheaper run: Main review costs a call, and Decision and Summarizer calls count too. Use `/usage` to see the breakdown by role.
-
-## Install and use
+## Install
 
 ```sh
 pi install git:github.com/Redrrx/Ycode
+pi
 ```
 
-1. Start `pi` (or `/reload`). Use Pi’s `/login` for your provider. `/model` picks Main; `/model worker` and `/model summarizer` pick chat models. `/model decision` picks a classifier or turns Decision off. Role pickers list configured models first, with optional OpenRouter and OpenCode catalog searches. To use a separate OpenRouter key for a role, use `/login worker`, `/login summarizer`, or `/login decision`.
-2. Set effort per project, for example `/effort high worker` and `/effort low summarizer`. `/worker` and `/summarizer` list supported levels.
-3. Ask for a task, or ask for a plan and say when to run it. The task widget shows progress. `/tasks` lists all project tasks; `/activity` shows what ran.
+## Commands
 
-Use `/model <main|worker|summarizer> skills` to enable skills for that role’s current provider and model.
+Select a Worker model before your first task. Worker and Summarizer use the selected model’s default effort unless you set an override. Roles can use your existing Pi provider login.
 
-Extension usage is blocked until Worker is configured, Decision Model is optional and skipped when absent. Use `/unload ycode` to unload the extension and restore normal Pi tools for this session. `/reload` enables it again.
+| Command                  | What it does                                                                  |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| `/login`                 | Sign in to a provider in Pi.                                                  |
+| `/model`                 | Select Main.                                                                  |
+| `/model worker`          | Select the model that reads files, edits code, and runs commands.             |
+| `/worker`, `/summarizer` | Show the selected model, current effort, and supported effort levels.         |
+| `/effort <level> <role>` | Override effort for `worker` or `summarizer`.                                 |
+| `/model summarizer`      | Select the model for compaction and branch summaries.                         |
+| `/model decision`        | Select a classifier or disable Decision.                                      |
+| `/login <role>`          | Set a separate OpenRouter key for `worker`, `summarizer`, or `decision`.      |
+| `/model <role> skills`   | Select skills for the current `main`, `worker`, or `summarizer` model.        |
+| `/tasks`                 | List task revisions and blockers. Select a task to inspect its check results. |
+| `/activity`              | Inspect tool calls and results.                                               |
+| `/cost last`             | Show token usage and cost by role for the last completed request.             |
+| `/usage`                 | Show session token usage and cost by role.                                    |
+| `/ycodedebug`            | Toggle Pi’s detailed usage footer.                                            |
+| `/unload ycode`          | Disable Ycode for this session and restore Pi’s tools.                        |
+| `/reload`                | Reload Pi extensions. Use this to enable Ycode after unloading it.            |
+
+## Local storage
+
+Ycode saves role settings, project databases, Worker results, and activity exports in `~/.pi/agent/ycode/` by default. If you set `PI_CODING_AGENT_DIR`, Ycode uses the `ycode/` folder inside that directory.

@@ -2,10 +2,33 @@ import { eq } from "drizzle-orm";
 import { taskSchema } from "../workflow/protocol.ts";
 import { encode } from "./database.ts";
 import { taskSummary } from "./report.ts";
+import { openRun } from "./run.ts";
 import type { ProjectTask } from "./schema.ts";
 import { tables } from "./tables.ts";
 import type { TaskStore } from "./tasks.ts";
 type Verdict = "accept" | "revise" | "stop";
+
+export function pendingReview(store?: TaskStore, reportedId?: string) {
+  if (!store) {
+    return undefined;
+  }
+  const run = openRun(store.database);
+  const pending = store
+    .tasks()
+    .filter((task) => ["finished", "blocked", "interrupted"].includes(task.status));
+  const task =
+    pending.find((item) => item.id === run?.current) ??
+    pending.find((item) => item.id === reportedId) ??
+    pending.find((item) => item.status === "finished");
+  return (
+    task && {
+      id: task.id,
+      revision: task.revision,
+      completion: run?.verification === task.id,
+      eligible: task.status === "finished" && store.passed(task),
+    }
+  );
+}
 
 export function reviewWork(
   state: TaskStore,

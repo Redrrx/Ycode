@@ -1,6 +1,7 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { resolve } from "node:path";
 import { z } from "zod";
+import { redact } from "../activity/data.ts";
 import { encode, type ProjectDatabase } from "./database.ts";
 import type { ProjectTask } from "./schema.ts";
 import { checkDefinitionSchema, type CheckDefinition } from "./schema.ts";
@@ -37,6 +38,53 @@ function bindVerificationStore(self: VerificationStoreData) {
     passed: verificationStorePassed.bind(undefined, self),
     finalPassed: verificationStoreFinalPassed.bind(undefined, self),
     summary: verificationStoreSummary.bind(undefined, self),
+  });
+}
+
+export function getTaskCheckResults(database: ProjectDatabase, task: ProjectTask) {
+  const c = tables.commands;
+  const r = tables.checkResults;
+  return task.spec.checks.map((name) => {
+    const row = database.orm
+      .select({
+        run: c.id,
+        cwd: c.cwd,
+        registered: r.name,
+        status: c.status,
+        exitCode: c.exit_code,
+        command: sql<
+          string | null
+        >`case when json_valid(${c.command}) then json_extract(${c.command}, '$.command') else json_extract(${r.definition}, '$.command') end`,
+      })
+      .from(c)
+      .leftJoin(r, eq(c.id, r.run))
+      .where(
+        and(
+          eq(c.task, task.id),
+          eq(c.revision, task.revision),
+          sql`coalesce(${r.name}, case when json_valid(${c.command}) then json_extract(${c.command}, '$.check') end) = ${name}`,
+        ),
+      )
+      .orderBy(desc(c.started), desc(sql`${c}.rowid`))
+      .limit(1)
+      .get();
+    const criteria = (task.spec.criterionChecks ?? [])
+      .filter((link) => link.checks.includes(name))
+      .map((link) => link.criterion);
+    if (!row) {
+      return { name, criteria, status: "not run" };
+    }
+    const command = redact(row.command ?? "[unavailable]");
+    return {
+      name,
+      criteria,
+      run: row.run,
+      status: row.status,
+      exitCode: row.exitCode,
+      cwd: row.cwd,
+      registered: Boolean(row.registered),
+      command: command.length > 400 ? `${command.slice(0, 400)} [shortened]` : command,
+    };
   });
 }
 

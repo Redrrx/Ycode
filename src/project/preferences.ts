@@ -30,10 +30,7 @@ function preferenceStoreSummarizerEffort(self: PreferenceStoreData): WorkerEffor
   return preferenceStoreEffort(self, "summarizer");
 }
 
-function preferenceStoreSetSummarizerEffort(
-  self: PreferenceStoreData,
-  effort: WorkerEffort | undefined,
-): void {
+function preferenceStoreSetSummarizerEffort(self: PreferenceStoreData, effort: WorkerEffort): void {
   preferenceStoreSetEffort(self, "summarizer", effort);
 }
 
@@ -49,30 +46,23 @@ function preferenceStoreEffort(
   return row ? effortSchema.parse(z.object({ value: z.string() }).parse(row).value) : undefined;
 }
 
-function preferenceStoreSetWorkerEffort(
-  self: PreferenceStoreData,
-  effort: WorkerEffort | undefined,
-): void {
+function preferenceStoreSetWorkerEffort(self: PreferenceStoreData, effort: WorkerEffort): void {
   preferenceStoreSetEffort(self, "worker", effort);
 }
 
 function preferenceStoreSetEffort(
   self: PreferenceStoreData,
   role: "worker" | "summarizer",
-  effort: WorkerEffort | undefined,
+  effort: WorkerEffort,
 ): void {
   const key = `${role}.effort`;
   self.database.transaction(() => {
-    if (effort === undefined) {
-      self.database.orm.delete(tables.preferences).where(eq(tables.preferences.key, key)).run();
-    } else {
-      const value = effortSchema.parse(effort);
-      self.database.orm
-        .insert(tables.preferences)
-        .values({ key, value })
-        .onConflictDoUpdate({ target: tables.preferences.key, set: { value } })
-        .run();
-    }
-    self.database.event("preference", key, { effort: effort ?? "default" });
+    const value = effortSchema.parse(effort);
+    self.database.orm
+      .insert(tables.preferences)
+      .values({ key, value })
+      .onConflictDoUpdate({ target: tables.preferences.key, set: { value } })
+      .run();
+    self.database.event("preference", key, { effort: value });
   });
 }

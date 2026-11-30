@@ -2,6 +2,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { and, eq } from "drizzle-orm";
 import type { WorkerReport } from "../runtime/worker.ts";
 import type { TaskSpec } from "../workflow/protocol.ts";
+import { approveDispatch, type ConfirmDispatch } from "./approval.ts";
 import { openProjectDatabase, type ProjectDatabase } from "./database.ts";
 import { createHistoryStore, type HistoryStore } from "./history.ts";
 import { createExecutionLease, type ExecutionLease } from "./lease.ts";
@@ -105,8 +106,9 @@ async function taskSchedulerHandle(
   self: TaskSchedulerData,
   text: string,
   execute: Execute,
-  signal?: AbortSignal,
-): Promise<string | undefined> {
+  confirm: ConfirmDispatch,
+  signal: AbortSignal = new AbortController().signal,
+): Promise<string | undefined | false> {
   if (self.busy) {
     throw new Error("A task is already executing");
   }
@@ -120,15 +122,19 @@ async function taskSchedulerHandle(
       self.state.inspect({ id: action.id, offset: action.offset, revision: action.revision }),
     );
   }
-  signal?.throwIfAborted();
+  signal.throwIfAborted();
   self.lease.acquire();
   self.ownsLease = true;
   self.busy = true;
   try {
+    if (!(await approveDispatch(self.tasks, action, confirm))) {
+      return false;
+    }
+    signal.throwIfAborted();
     const conflicts = await self.writes.reconcile(true);
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     const output = await taskSchedulerAction(self, action, execute, conflicts);
-    if (signal?.aborted) {
+    if (signal.aborted) {
       taskSchedulerPause(self, "Execution cancelled; resume explicitly");
     }
     return output;
@@ -163,8 +169,11 @@ async function taskSchedulerAction(
     return runNotice(self.database);
   }
   if (action.action === "plan") {
+    if (!action.plan.goal && !self.database.goal()) {
+      throw new Error("Include the project goal when saving the first plan");
+    }
     self.tasks.plan(action.plan);
-    return "Plan saved.";
+    return "Plan saved. No work started. Start this plan or leave it saved?";
   }
   return taskSchedulerRunTask(self, prepareTask(self.tasks, action), execute, conflicts);
 }
@@ -246,7 +255,7 @@ async function taskSchedulerRunTask(
     );
   }
   self.reportedTask = { id: completed.id, revision: completed.revision };
-  return taskReport(completed);
+  return taskReport(completed, self.database);
 }
 
 function taskSchedulerInterrupt(self: TaskSchedulerData, task: ProjectTask, error: unknown): void {
@@ -275,12 +284,14 @@ function taskSchedulerCheckpoint(self: TaskSchedulerData, task: ProjectTask): st
   const checks = createVerificationStore(self.database)
     .definitions()
     .filter((check) => task.spec.checks.includes(check.name));
+  const milestone = self.tasks.milestones().find((item) => item.id === task.milestone);
   const details = {
+    projectGoal: self.database.goal() || undefined,
+    milestone: milestone && { id: milestone.id, objective: milestone.objective },
     prerequisites: prerequisites.length ? prerequisites : undefined,
     checks: checks.length ? checks.map(serializeCheck) : undefined,
   };
-  const context = prerequisites.length || checks.length ? `\n${JSON.stringify(details)}` : "";
-  return `${context}${self.history.checkpoint(task.id)}`;
+  return `\nAssignment context:\n${JSON.stringify(details)}${self.history.checkpoint(task.id)}`;
 }
 
 function taskSchedulerClose(self: TaskSchedulerData): void {

@@ -25,50 +25,13 @@ function lineExcerpt(source: Buffer, options: InspectionOptions) {
   if (start < 1 || start > lines.length || end < start) {
     throw new Error("Invalid source line range");
   }
-  let content = "";
-  let next = start;
-  let partialLine: number | undefined;
-  while (next <= end) {
-    const line = `${next}: ${lines[next - 1]}\n`;
-    if (content.length + line.length > LIMITS.excerptChars) {
-      if (!content) {
-        content = `${line.slice(0, LIMITS.excerptChars)}\n[Line ${next} exceeds the character limit; remainder omitted]`;
-        partialLine = next;
-        next++;
-      }
-      break;
-    }
-    content += line;
-    next++;
-  }
   return {
-    content: content + (next <= lines.length ? `\n[More source: request startLine ${next}]` : ""),
-    range: {
-      startLine: start,
-      endLine: next - 1,
-      nextLine: next <= lines.length ? next : null,
-      ...(partialLine !== undefined ? { partialLine } : {}),
-    },
+    content: lines
+      .slice(start - 1, end)
+      .map((line, index) => `${start + index}: ${line}\n`)
+      .join(""),
+    range: { startLine: start, endLine: end, nextLine: end < lines.length ? end + 1 : null },
   };
-}
-
-function sourceExcerpt(source: Buffer, symbols: SymbolInfo[]): string {
-  const text = source.toString("utf8");
-  if (text.length <= LIMITS.excerptChars) {
-    return text;
-  }
-  if (symbols.length === 0) {
-    return `${text.slice(0, LIMITS.excerptChars)}\n[Remaining source omitted]`;
-  }
-  const headerBudget = Math.floor(LIMITS.excerptChars / 4);
-  const header = `File prefix (line 1; shortened):\n${text.slice(0, headerBudget)}`;
-  const perSymbol = Math.floor((LIMITS.excerptChars - header.length) / Math.max(1, symbols.length));
-  const snippets = symbols.map((symbol) => {
-    const label = `\n${symbol.kind} ${symbol.qualifiedName}, line ${symbol.line}:\n`;
-    const code = source.subarray(symbol.start, symbol.end).toString("utf8");
-    return label + code.slice(0, Math.max(0, perSymbol - label.length));
-  });
-  return `${header}${snippets.join("")}\n[Other source omitted; excerpts may end within declarations]`;
 }
 
 async function outlineFor(
@@ -121,7 +84,7 @@ export async function inspectFile(
       : [];
   const selected = options.select ? await options.select(source, symbols) : symbols;
   const excerpt = options.select
-    ? { content: sourceExcerpt(source, selected), range: undefined }
+    ? { content: source.toString("utf8"), range: undefined }
     : lineExcerpt(source, options);
   const { content, range } = excerpt;
   if (options.select) {
@@ -153,9 +116,7 @@ export async function inspectFile(
       referenceAnalysis: references.analysis,
       content,
       range,
-      truncated: options.select
-        ? source.toString("utf8").length > LIMITS.excerptChars
-        : /\[(?:More source:|Line \d+ exceeds)/u.test(content),
+      truncated: range !== undefined && range.nextLine !== null,
     },
   };
 }

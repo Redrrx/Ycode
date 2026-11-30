@@ -7,7 +7,7 @@ import type { ProjectMilestone, ProjectTask, stateRequestSchema } from "./schema
 import { serializeCheck } from "./schema.ts";
 import { tables } from "./tables.ts";
 import type { TaskStore } from "./tasks.ts";
-import { createVerificationStore } from "./verification.ts";
+import { createVerificationStore, getTaskCheckResults } from "./verification.ts";
 import type { WorkspaceFacts } from "./workspace.ts";
 const PAGE_SIZE = 8;
 const active = (task: ProjectTask) => !["accepted", "stopped"].includes(task.status);
@@ -130,6 +130,7 @@ function projectStateInspect(self: ProjectStateData, request: z.infer<typeof sta
         kind: task.spec.kind,
         dependsOn: present(task.spec.dependsOn ?? []),
         result: task.result ? taskSummary(task) : undefined,
+        checkResults: present(getTaskCheckResults(self.tasks.database, task)),
       };
     }
     const milestone = self.tasks.milestones().find((item) => item.id === request.id);

@@ -31,6 +31,21 @@ export const taskSchema = z
       .max(INPUT_LIMITS.listItems)
       .refine((items) => new Set(items).size === items.length, "Check names must be unique")
       .default([]),
+    criterionChecks: z
+      .array(
+        z
+          .object({
+            criterion: textSchema,
+            checks: z.array(z.string().trim().min(1).max(120)).min(1).max(INPUT_LIMITS.listItems),
+          })
+          .strict(),
+      )
+      .max(INPUT_LIMITS.listItems)
+      .refine(
+        (links) => new Set(links.map((link) => link.criterion)).size === links.length,
+        "Each criterion needs at most one check list",
+      )
+      .optional(),
     result: textSchema.optional(),
     context: z.string().trim().min(1).max(REPORT_LIMITS.summaryBytes).optional(),
     previousAnswer: z.string().min(1).max(REPORT_LIMITS.summaryBytes).optional(),

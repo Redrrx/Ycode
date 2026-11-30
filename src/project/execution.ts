@@ -11,11 +11,11 @@ export interface RecordedCheck {
   generation: number;
 }
 
-export interface CommandOutcome {
-  status: "running" | "passed" | "failed" | "cancelled" | "timeout" | "interrupted";
+export interface CommandExitStatus {
+  status: "passed" | "failed" | "cancelled" | "timeout" | "interrupted";
   exitCode: number | null;
   signal: string | null;
-  endedAt: number | null;
+  endedAt: number;
 }
 
 interface ExecutionStoreData {
@@ -85,7 +85,11 @@ function executionStoreAppend(
     .run();
 }
 
-function executionStoreFinish(self: ExecutionStoreData, id: string, outcome: CommandOutcome): void {
+function executionStoreFinish(
+  self: ExecutionStoreData,
+  id: string,
+  exitStatus: CommandExitStatus,
+): void {
   self.database.transaction(() => {
     const run = executionStoreResult(self, id);
     const verification = createVerificationStore(self.database);
@@ -95,14 +99,14 @@ function executionStoreFinish(self: ExecutionStoreData, id: string, outcome: Com
     if (writable) {
       verification.invalidate();
     }
-    verification.finish(id, outcome.status, writable);
+    verification.finish(id, exitStatus.status, writable);
     self.database.orm
       .update(tables.commands)
       .set({
-        status: outcome.status,
-        exit_code: outcome.exitCode,
-        signal: outcome.signal,
-        ended: outcome.endedAt,
+        status: exitStatus.status,
+        exit_code: exitStatus.exitCode,
+        signal: exitStatus.signal,
+        ended: exitStatus.endedAt,
       })
       .where(
         and(

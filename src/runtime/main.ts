@@ -6,11 +6,12 @@ import type {
   Skill,
 } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
-import { requireEffort, SESSION_ENTRIES } from "../config/constants.ts";
+import { validateEffort, SESSION_ENTRIES } from "../config/constants.ts";
 import { parseProjectAction } from "../project/schema.ts";
 import { inspectWorkspace, type WorkspaceFacts } from "../project/workspace.ts";
 import { mainPrompt, reviewPrompt } from "../prompts.ts";
 import type { WorkflowController } from "../workflow/controller.ts";
+import { readRoleInstructions } from "./role-instructions.ts";
 import { selectedSkills, skillPrompt, skillReader, skillTool } from "./skills.ts";
 import { stripWorkflow } from "../workflow/protocol.ts";
 export function mainResponseText(text: string, reviewing = false): string {
@@ -26,7 +27,7 @@ export function mainResponseText(text: string, reviewing = false): string {
       return directive.question ?? "";
     }
     return ["task", "run", "start_run", "resume_run", "clarify"].includes(directive.action)
-      ? "I’ll have Worker handle this."
+      ? "Requesting approval to start Worker."
       : "";
   } catch {
     return "";
@@ -97,7 +98,7 @@ export function registerWorkerGuard(
       if (!context.modelRegistry.hasConfiguredAuth(model)) {
         return block(`Missing Worker credentials. Run /login ${provider}.`);
       }
-      requireEffort("worker", model, worker.effort);
+      validateEffort("worker", model, worker.effort);
     } catch (error) {
       return block(error instanceof Error ? error.message : String(error));
     }
@@ -173,6 +174,7 @@ export function registerMainGuards(
     event.systemPromptOptions.forceSystemPrompt = undefined;
     event.systemPromptOptions.skills = [];
     event.systemPromptOptions.selectedTools = tools;
+    event.systemPromptOptions.customPrompt += await readRoleInstructions(context, "Main");
   });
   pi.on("context_with_system", (event, context) => {
     if (!enabled()) {

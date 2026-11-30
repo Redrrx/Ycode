@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { taskSchema } from "../workflow/protocol.ts";
 import { encode } from "./database.ts";
 import { openRun } from "./run.ts";
 import { projectPlanSchema, type ProjectPlan, type ProjectTask } from "./schema.ts";
@@ -82,13 +83,23 @@ function saveMilestone(state: TaskStore, milestone: ProjectPlan["milestones"][nu
 }
 
 function taskSpec(input: ProjectTask["spec"], previous?: ProjectTask) {
-  const spec = {
+  const spec = taskSchema.parse({
     ...input,
     kind: input.kind ?? previous?.spec.kind ?? "change",
     dependsOn: input.dependsOn ?? previous?.spec.dependsOn,
-  };
+  });
   if (spec.kind === "investigation" && spec.mode === "edit") {
     throw new Error("Investigation requires read-only mode");
+  }
+  for (const { criterion, checks } of spec.criterionChecks ?? []) {
+    if (
+      !spec.acceptance.includes(criterion) ||
+      checks.some((name) => !spec.checks.includes(name))
+    ) {
+      throw new Error(
+        `Invalid criterionChecks in ${spec.id}: link a listed acceptance criterion to its required checks`,
+      );
+    }
   }
   return spec;
 }

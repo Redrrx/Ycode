@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { EXPLORATION_LIMITS as LIMITS } from "../../config/constants.ts";
 import type { SymbolInfo } from "../../repository/outline.ts";
 import type { ReferenceSyntax } from "../../repository/references.ts";
 import type { Repository } from "../../repository/source.ts";
@@ -131,7 +130,7 @@ function repositoryIndexVisibleTree(self: RepositoryIndexData): string {
     const parts = path.split("/");
     parts.forEach((_, index) => paths.add(parts.slice(0, index + 1).join("/")));
   }
-  const rendered = [
+  return [
     `Root entries (names only; showing ${self.rootEntries.length} of ${self.directoryEntries}): ${self.rootEntries.join(", ")}`,
     "Inventoried paths (ignore rules and exclusions apply; not a complete filesystem listing):",
     "./",
@@ -141,10 +140,6 @@ function repositoryIndexVisibleTree(self: RepositoryIndexData): string {
       return `${"│   ".repeat(parts.length - 1)}├── ${parts.at(-1)}${suffix}`;
     }),
   ].join("\n");
-  if (rendered.length > LIMITS.treeChars) {
-    return `${rendered.slice(0, LIMITS.treeChars)}\n[Tree preview shortened]`;
-  }
-  return rendered;
 }
 
 interface SearchStateData {
@@ -199,7 +194,7 @@ function searchStateRememberFindings(
   }
   return repeated.length
     ? [
-        `Unchanged excerpts already returned: ${repeated.join(", ")}. The source is still in this request. Reuse it. Read more only for missing details or to verify a change.`,
+        `Unchanged excerpts already returned: ${repeated.join(", ")}. Reuse the earlier preview or request the missing range from its stored result.`,
       ]
     : [];
 }

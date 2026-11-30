@@ -9,13 +9,15 @@ import {
   type Skill,
 } from "@earendil-works/pi-coding-agent";
 import type { TaskActivity } from "../activity/task.ts";
-import { requireEffort, WORKER_LIMITS } from "../config/constants.ts";
+import { validateEffort, WORKER_LIMITS } from "../config/constants.ts";
 import type { RoleConfig } from "../config/load.ts";
 import type { ProjectDatabase } from "../project/database.ts";
 import { createDirectoryStore } from "../project/directories.ts";
 import { createExecutionStore } from "../project/execution.ts";
 import type { HistoryStore } from "../project/history.ts";
 import type { WriteJournal } from "../project/writes.ts";
+import { createResultArchive } from "../project/result-archive.ts";
+import { createArchiveTools, resultReader } from "../tools/archived.ts";
 import { workerPrompt } from "../prompts.ts";
 import { createWorkerTools } from "../tools/catalog.ts";
 import { createExecutionTools } from "../tools/execution/tools.ts";
@@ -25,10 +27,12 @@ import { workspaceIndex } from "../tools/explore/workspaces.ts";
 import { createTaskCompletion } from "../tools/finish.ts";
 import { installWorkerUsage } from "../usage/observer.ts";
 import type { TaskSpec } from "../workflow/protocol.ts";
+import { withRoleEffort } from "./model-effort.ts";
 import { installWorkingContext } from "./context.ts";
 import { createRoleProvider } from "./providers.ts";
+import { readRoleInstructions } from "./role-instructions.ts";
 import { skillPrompt, skillTool } from "./skills.ts";
-function workerResources(skills: Skill[]): ResourceLoader {
+function workerResources(skills: Skill[], instructions: string): ResourceLoader {
   const runtime = createExtensionRuntime();
 
   return {
@@ -37,7 +41,7 @@ function workerResources(skills: Skill[]): ResourceLoader {
     getPrompts: () => ({ prompts: [], diagnostics: [] }),
     getThemes: () => ({ themes: [], diagnostics: [] }),
     getAgentsFiles: () => ({ agentsFiles: [] }),
-    getSystemPrompt: () => workerPrompt() + skillPrompt(skills),
+    getSystemPrompt: () => workerPrompt() + instructions + skillPrompt(skills),
     getSystemPromptSource: () => undefined,
     getAppendSystemPrompt: () => [],
     getAppendSystemPromptSources: () => [],
@@ -142,7 +146,10 @@ export async function createWorker(
   const completion = createTaskCompletion(taskSpec, () =>
     (execution?.completedCheckRuns() ?? []).map((item) => item.check),
   );
+  const archive = createResultArchive(context.cwd, taskSpec.id, revision);
+  const capture = createArchiveTools(archive);
   const customTools = [
+    resultReader(archive),
     ...createWorkerTools(config, taskSpec, activity, exploration, journal, {
       history,
       directories: database ? { store: createDirectoryStore(database), revision } : undefined,
@@ -150,7 +157,7 @@ export async function createWorker(
       completion,
     }),
     ...(skills.length ? [skillTool(() => skills)] : []),
-  ];
+  ].map(capture.wrap);
   const tools = customTools.map((tool) => tool.name);
 
   signal.throwIfAborted();
@@ -158,8 +165,8 @@ export async function createWorker(
     cwd: context.cwd,
     model,
     modelRuntime: runtime,
-    thinkingLevel: requireEffort("worker", model, config.worker.effort),
-    resourceLoader: workerResources(skills),
+    thinkingLevel: validateEffort("worker", model, config.worker.effort),
+    resourceLoader: workerResources(skills, await readRoleInstructions(context, "Worker", signal)),
     sessionManager: SessionManager.inMemory(context.cwd),
     settingsManager: SettingsManager.inMemory({
       compaction: { enabled: false },
@@ -168,8 +175,11 @@ export async function createWorker(
     tools,
     customTools,
   });
+  const { agent } = created.session;
+  agent.streamFunction = withRoleEffort(agent.streamFunction, config.worker.effort);
+  capture.install(created.session);
   completion.install(created.session);
   installWorkerUsage(created.session);
   installWorkingContext(created.session, exploration, (usage) => activity.contextProjection(usage));
-  return { ...created, workspaces: workspaceIndex(exploration), execution, completion };
+  return { ...created, archive, workspaces: workspaceIndex(exploration), execution, completion };
 }

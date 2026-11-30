@@ -4,7 +4,7 @@ import { relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
 import { TOOL_NAMES } from "../../config/constants.ts";
 import type { DirectoryStore } from "../../project/directories.ts";
-import { inside } from "../../repository/tree.ts";
+import { assertPathInsideRoot, inside } from "../../repository/tree.ts";
 import type { TaskSpec } from "../../workflow/protocol.ts";
 import { syncDirectory } from "./files.ts";
 async function stat(path: string) {
@@ -30,9 +30,7 @@ async function createPath(
   for (const part of relative(root, path).split(sep).filter(Boolean)) {
     signal?.throwIfAborted();
     const parent = await realpath(current);
-    if (!inside(root, parent)) {
-      throw new Error("Directory parent escaped project");
-    }
+    assertPathInsideRoot(root, parent, "Directory parent escaped project");
     current = resolve(parent, part);
     const existing = await stat(current);
     if (existing) {
@@ -52,9 +50,11 @@ async function createPath(
       changed(current);
       created.push(relative(root, current));
       await syncDirectory(parent);
-      if (!inside(root, await realpath(current))) {
-        throw new Error("Created directory moved outside project; inspect before retrying");
-      }
+      assertPathInsideRoot(
+        root,
+        await realpath(current),
+        "Created directory moved outside project; inspect before retrying",
+      );
       store.finish(id, "applied");
     } catch (error) {
       if (!(await stat(current))) {
@@ -84,21 +84,12 @@ function directoryResults(results: DirectoryResult[]) {
   const requested = results.length;
   const createdCount = results.reduce((sum, item) => sum + item.createdCount, 0);
   const failedRequests = results.filter((item) => item.error).length;
-  while (Buffer.byteLength(JSON.stringify(results)) > 22000) {
-    const largest = [...results].sort((a, b) => b.created.length - a.created.length)[0];
-    if (largest && largest.created.length) {
-      largest.created.pop();
-    } else {
-      results.pop();
-    }
-  }
   return {
     requested,
     createdCount,
     failedRequests,
-    omittedRequests: requested - results.length,
     directories: results,
-    note: "Created-path previews may be shortened; createdCount is exact. Full created changes remain in work_history.",
+    note: "Use work_history to list saved directory paths.",
   };
 }
 

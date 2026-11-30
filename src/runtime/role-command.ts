@@ -1,6 +1,6 @@
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { effortSchema, requireEffort } from "../config/constants.ts";
+import { effortSchema, validateEffort } from "../config/constants.ts";
 import type { WorkflowController } from "../workflow/controller.ts";
 import type { RoleConfig } from "../config/load.ts";
 import { registerModelCommand } from "./model-command.ts";
@@ -37,19 +37,17 @@ export function registerRoleCommands(
       const model = selectedModel(role, config, context);
       if (words.length && words[0] !== "model" && words.join(" ") !== "effort") {
         if (words.length !== 2 || words[0] !== "effort") {
-          context.ui.notify(`Usage: /${role} [effort <level|clear>]`, "error");
+          context.ui.notify(`Usage: /${role} [effort <level>]`, "error");
           return;
         }
-        const effort =
-          words[1] === "clear"
-            ? undefined
-            : requireEffort(role, model, effortSchema.parse(words[1]));
+        const effort = effortSchema.parse(words[1]);
+        validateEffort(role, model, effort);
         controller.setEffort(role, effort);
         refresh(context);
       }
       const effort = controller.getRoleConfiguration()[role].effort;
       context.ui.notify(
-        `${role}: ${model.provider}/${model.id} · effort ${effort ?? "not selected"}\nSupported: ${getSupportedThinkingLevels(model).join(", ")}`,
+        `${role}: ${model.provider}/${model.id} · effort: ${effort ?? "model default"}\nSupported: ${getSupportedThinkingLevels(model).join(", ")}`,
         "info",
       );
     } catch (error) {
@@ -64,11 +62,11 @@ export function registerRoleCommands(
   }
   registerModelCommand(pi, config, refresh);
   pi.registerCommand("effort", {
-    description: "Set project effort: /effort <level|clear> <worker|summarizer>",
+    description: "Set project effort: /effort <level> <worker|summarizer>",
     async handler(args, context) {
       const [level, role, ...rest] = args.trim().split(/\s+/u);
       if (!level || (role !== "worker" && role !== "summarizer") || rest.length) {
-        context.ui.notify("Usage: /effort <level|clear> <worker|summarizer>", "error");
+        context.ui.notify("Usage: /effort <level> <worker|summarizer>", "error");
         return;
       }
       await configure(role, `effort ${level}`, context);

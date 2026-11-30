@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { relativePath } from "../../repository/tree.ts";
 import { EXPLORATION_LIMITS } from "../../config/constants.ts";
-import { fitResult, type ExplorationResult } from "./result.ts";
+import type { ExplorationResult } from "./result.ts";
 import type { RepositoryIndex, SearchState } from "./state.ts";
 export function updateSummary(
   state: RepositoryIndex,
@@ -47,13 +47,13 @@ export function finishExploration(
     state.notes = request.notes;
   }
   state.saveWorkspace(workspace);
-  return fitResult({
+  return {
     ...output,
-    warnings: warnings.slice(-EXPLORATION_LIMITS.warnings),
+    warnings,
     notices: [...(output.notices ?? []), ...state.recordFindings(workspace.id, output.findings)],
     workspaces: overview ? workspaceIndex(state) : undefined,
     workspaceCount: overview ? state.workspaces.list().length : undefined,
-  });
+  };
 }
 
 export function workspaceIndex(state: SearchState) {

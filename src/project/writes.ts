@@ -5,7 +5,7 @@ import { basename, dirname, resolve } from "node:path";
 import { z } from "zod";
 import { redact, safeText } from "../activity/data.ts";
 import { TOOL_NAMES } from "../config/constants.ts";
-import { inside } from "../repository/tree.ts";
+import { assertPathInsideRoot, inside } from "../repository/tree.ts";
 import { workspaceRecordSchema } from "../tools/explore/workspace-index.ts";
 import { encode, type ProjectDatabase } from "./database.ts";
 import { createDirectoryStore } from "./directories.ts";
@@ -46,9 +46,7 @@ function bindWriteStore(self: WriteStoreData) {
 function writeStoreForTask(self: WriteStoreData, task: string, revision: number): WriteJournal {
   return {
     begin: (path, before, after, metadata) => {
-      if (!inside(self.database.root, path)) {
-        throw new Error("Write journal path outside project");
-      }
+      assertPathInsideRoot(self.database.root, path, "Write journal path outside project");
       const id = randomUUID();
       const at = Date.now();
       const operation = writeStoreOperation(self, task, revision, metadata?.operationId);
@@ -148,14 +146,18 @@ function writeStoreOperation(self: WriteStoreData, task: string, revision: numbe
 
 async function writeStoreCurrentHash(self: WriteStoreData, path: string): Promise<string | null> {
   const parent = await realpath(dirname(path));
-  if (!inside(self.database.root, resolve(parent, basename(path)))) {
-    throw new Error("Interrupted write path moved outside project");
-  }
+  assertPathInsideRoot(
+    self.database.root,
+    resolve(parent, basename(path)),
+    "Interrupted write path moved outside project",
+  );
   try {
     const canonical = await realpath(path);
-    if (!inside(self.database.root, canonical)) {
-      throw new Error("Interrupted write now points outside project");
-    }
+    assertPathInsideRoot(
+      self.database.root,
+      canonical,
+      "Interrupted write now points outside project",
+    );
     return hash(await readFile(canonical));
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") {

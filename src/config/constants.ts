@@ -88,19 +88,22 @@ export const USAGE_LIMITS = {
 export const effortSchema = z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 export type WorkerEffort = z.infer<typeof effortSchema>;
 
-export function requireEffort(
+export function validateEffort(
   role: string,
   model: Model<Api>,
   selected?: WorkerEffort,
-): WorkerEffort {
+): WorkerEffort | undefined {
+  if (selected === undefined) {
+    return undefined;
+  }
   const levels = getSupportedThinkingLevels(model);
-  if (!selected || !levels.includes(selected)) {
+  if (!levels.includes(selected)) {
     throw new Error(`Use /effort <level> ${role}. Supported: ${levels.join(", ")}.`);
   }
   return selected;
 }
 
-export const STORAGE_DIRECTORY = "perspi";
+export const STORAGE_DIRECTORY = "ycode";
 
 export const SESSION_ENTRIES = {
   workflowState: "workflow-state",
@@ -125,4 +128,5 @@ export const TOOL_NAMES = {
   command: "run_command",
   process: "process_control",
   finish: "finish_task",
+  readResult: "read_tool_result",
 } as const;

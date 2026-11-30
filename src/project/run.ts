@@ -119,6 +119,7 @@ function validateStart(tasks: TaskStore, selected: ProjectTask[], verification: 
       "Select a ready final verification task with acceptance criteria and named checks",
     );
   }
+  requireVerificationCoverage(final);
   if (
     selected.some((task) => task.id !== verification && !final.spec.dependsOn?.includes(task.id))
   ) {
@@ -129,7 +130,20 @@ function validateStart(tasks: TaskStore, selected: ProjectTask[], verification: 
   }
 }
 
+function requireVerificationCoverage(final: ProjectTask): void {
+  const linked = new Set(final.spec.criterionChecks?.map((link) => link.criterion));
+  const missing = final.spec.acceptance.filter((criterion) => !linked.has(criterion));
+  if (missing.length) {
+    throw new Error(
+      `Final verification needs a criterionChecks entry for each behavior: ${missing.join(", ")}. Update the plan before running.`,
+    );
+  }
+}
+
 export function startRun(tasks: TaskStore, ids: string[], verification: string): void {
+  if (!tasks.database.goal()) {
+    throw new Error("Save the project goal before starting a plan run");
+  }
   const selected = ids.map((id) => requireTask(tasks, id));
   validateStart(tasks, selected, verification);
   const graph = tasks.dependencies();
@@ -167,6 +181,7 @@ function unchangedTasks(tasks: TaskStore, run: PlanRun): ProjectTask[] {
       "Run tasks, permissions, prerequisites, or checks changed. Cancel and authorize a new run",
     );
   }
+  requireVerificationCoverage(requireTask(tasks, run.verification));
   return selected;
 }
 

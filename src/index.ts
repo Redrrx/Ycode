@@ -36,7 +36,7 @@ export default async function ycode(pi: ExtensionAPI) {
       const { worker, summarizer, decision } = controller.getRoleConfiguration();
       context.ui.setStatus(
         "roles",
-        `Main: ${context.model?.id ?? "not selected"} · Worker: ${chatLabel(worker)} (${worker.effort ?? "effort unset"}) · Decision: ${decision.model || "not selected"} · Summarizer: ${chatLabel(summarizer)} (${summarizer.effort ?? "effort unset"})`,
+        `Main: ${context.model?.id ?? "not selected"} · Worker: ${chatLabel(worker)} (${worker.effort ?? "model default"}) · Decision: ${decision.model || "not selected"} · Summarizer: ${chatLabel(summarizer)} (${summarizer.effort ?? "model default"})`,
       );
     }
   };
@@ -72,7 +72,7 @@ export default async function ycode(pi: ExtensionAPI) {
     const result = await controller.handleTurn(event, context);
     return active() ? result : undefined;
   });
-  registerProgress(pi, controller.getProgress, active);
+  registerProgress(pi, controller.getProgress, active, controller.getTaskDetail);
   pi.registerMarkdownTransformer((markdown, context) => {
     if (!active() || context.messageType !== "assistant") {
       return markdown;

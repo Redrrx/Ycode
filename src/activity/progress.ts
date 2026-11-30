@@ -1,31 +1,63 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { dependencyGraphSchema } from "../workflow/protocol.ts";
+import { readRun } from "../project/run.ts";
 import type { ProjectDatabase } from "../project/database.ts";
 import { tables } from "../project/tables.ts";
-import { safeText } from "./data.ts";
+import { redact, safeText } from "./data.ts";
+import { showText } from "./viewer.ts";
 
 export function progressRows(database?: ProjectDatabase) {
   const t = tables.tasks;
-  return (
-    database?.orm
-      .select({
-        id: t.id,
-        status: t.status,
-        objective: sql<string>`substr(json_extract(${t.spec}, '$.objective'), 1, 160)`,
-      })
-      .from(t)
-      .orderBy(t.sequence)
-      .all() ?? []
-  );
+  if (!database) {
+    return [];
+  }
+  const m = tables.milestones;
+  const verification = readRun(database)?.verification;
+  const rows = database.orm
+    .select({
+      id: t.id,
+      status: t.status,
+      revision: t.revision,
+      milestone: m.id,
+      milestoneStatus: m.status,
+      milestoneDependencies: m.dependencies,
+      taskDependencies: sql<string>`coalesce(json_extract(${t.spec}, '$.dependsOn'), '[]')`,
+      objective: sql<string>`substr(json_extract(${t.spec}, '$.objective'), 1, 160)`,
+    })
+    .from(t)
+    .innerJoin(m, eq(m.id, t.milestone))
+    .orderBy(m.sequence, t.position, t.sequence)
+    .all();
+  const accepted = new Set<string>();
+  for (const row of rows) {
+    if (row.status === "accepted") {
+      accepted.add(row.id);
+    }
+    if (row.milestoneStatus === "accepted") {
+      accepted.add(row.milestone);
+    }
+  }
+  return rows.map((row) => ({
+    ...row,
+    final: row.id === verification,
+    blockers: [
+      ...dependencyGraphSchema.parse(JSON.parse(row.taskDependencies)),
+      ...dependencyGraphSchema.parse(JSON.parse(row.milestoneDependencies)),
+    ].filter((id) => !accepted.has(id)),
+  }));
 }
 
 type Rows = ReturnType<typeof progressRows>;
-const labels: Record<string, string> = { accepted: "done", ready: "todo", finished: "review" };
 function taskLine(row: Rows[number]): string {
-  return safeText(`[${labels[row.status] ?? row.status}] ${row.id}: ${row.objective}`).replaceAll(
-    "\n",
-    " ",
-  );
+  const status = row.status === "finished" ? "awaiting review" : row.status;
+  const waiting =
+    row.status === "ready" && row.blockers.length
+      ? `waiting for ${row.blockers.join(", ")}`
+      : status;
+  return safeText(
+    `${row.milestone} / ${row.id} r${row.revision} [${waiting}]${row.final ? " final verification:" : ""} ${row.objective}`,
+  ).replaceAll("\n", " ");
 }
 
 export function showProgress(context: ExtensionContext, rows: Rows): void {
@@ -47,7 +79,12 @@ export function showProgress(context: ExtensionContext, rows: Rows): void {
   context.ui.setWidget("ycode-tasks", rows.length ? lines : undefined);
 }
 
-export function registerProgress(pi: ExtensionAPI, rows: () => Rows, active: () => boolean): void {
+export function registerProgress(
+  pi: ExtensionAPI,
+  rows: () => Rows,
+  active: () => boolean,
+  detail: (id: string) => string | undefined,
+): void {
   const refresh = (_event: unknown, context: ExtensionContext) => {
     if (active() && context.hasUI) {
       showProgress(context, rows());
@@ -65,7 +102,13 @@ export function registerProgress(pi: ExtensionAPI, rows: () => Rows, active: () 
       }
       const tasks = rows();
       if (tasks.length) {
-        await context.ui.select("Project tasks (read only)", tasks.map(taskLine));
+        const labels = tasks.map(taskLine);
+        const choice = await context.ui.select("Project tasks (select to inspect)", labels);
+        const task = choice && tasks[labels.indexOf(choice)];
+        const report = task && detail(task.id);
+        if (report) {
+          await showText(context, safeText(redact(report)), "Task and check results");
+        }
       } else {
         context.ui.notify("No project tasks yet.", "info");
       }

@@ -56,12 +56,6 @@ export async function followReferences(
       decisionCalls: decisions.calls,
       warnings: [...result.warnings, ...followed.warnings, ...decisionWarnings],
     };
-    while (
-      Buffer.byteLength(JSON.stringify(output)) > 24000 &&
-      output.findings.length > result.findings.length
-    ) {
-      output.findings.pop();
-    }
     output.coverage.findingsThisCall = output.findings.length;
     return output;
   } catch (error) {

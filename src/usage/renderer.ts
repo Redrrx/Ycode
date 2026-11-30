@@ -8,6 +8,9 @@ export function renderUsage(data: unknown, theme: Theme): Component | undefined 
     return new Text(theme.fg("warning", "Unsupported or invalid Ycode usage format"), 0, 0);
   }
   const report = parsed.data;
+  if (report.request && !report.display) {
+    return undefined;
+  }
   const summary = report.request ?? report.session;
   const time = report.elapsedSeconds === undefined ? "" : ` · ${report.elapsedSeconds.toFixed(2)}s`;
   const tools = `${summary.toolCalls} ${summary.toolCalls === 1 ? "tool" : "tools"}`;

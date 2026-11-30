@@ -1,7 +1,7 @@
 import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai";
 import { z } from "zod";
 import { DECISION_LIMITS } from "../config/constants.ts";
-import { parseRanking } from "./ranking.ts";
+import { getDecisionAnswers, parseRanking } from "./ranking.ts";
 import type { Candidate, Classify, DecisionQuestion, ObserveDecision } from "./request.ts";
 import { createDecisionRequest } from "./request.ts";
 import { addUsage, emptyUsage } from "./usage.ts";
@@ -125,11 +125,12 @@ async function decisionClientJudge(
   try {
     return await decisionClientAsk(self, stage, request, candidates, (result) => {
       const answers: Record<string, number> = {};
-      if (Object.keys(result.answers).length !== entries.length) {
+      const returned = getDecisionAnswers(result);
+      if (Object.keys(returned).length !== entries.length) {
         throw new Error("Unexpected decision answer count");
       }
       for (const [id] of entries) {
-        answers[id] = probability.parse(result.answers[id]).probability;
+        answers[id] = probability.parse(returned[id]).probability;
       }
       return answers;
     });
@@ -195,9 +196,6 @@ async function decisionClientAsk<T>(
   try {
     result = await self.classify(request, self.signal);
     addUsage(self.usage, result.usage);
-    if (result.stopReason !== "stop") {
-      throw new Error(result.errorMessage || `Decision ${result.stopReason}`);
-    }
     const parsed = parse(result);
     span?.complete(result);
     return parsed;

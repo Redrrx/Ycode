@@ -2,7 +2,7 @@ import { EXPLORATION_LIMITS as LIMITS } from "../../config/constants.ts";
 import type { Repository } from "../../repository/source.ts";
 import { inspectFile, type InspectionOptions } from "./inspect.ts";
 import { workspaceStructure, type OverviewOptions } from "./overview.ts";
-import { COVERAGE_NOTE, fitResult, type ExplorationResult, type Finding } from "./result.ts";
+import { COVERAGE_NOTE, type ExplorationResult, type Finding } from "./result.ts";
 import type { RepositoryIndex } from "./state.ts";
 export function explorationResult(
   repository: Repository,
@@ -20,7 +20,7 @@ export function explorationResult(
   } else if (findings.length === 0) {
     status = "empty";
   }
-  return fitResult({
+  return {
     workspaceId: state.id,
     goal,
     workspace: repository.workspaceRoot,
@@ -40,10 +40,10 @@ export function explorationResult(
       findingsThisCall: findings.length,
     },
     decisionCalls,
-    warnings: warnings.slice(-LIMITS.warnings),
+    warnings,
     ...(state.notices.length ? { notices: [...state.notices] } : {}),
     note: COVERAGE_NOTE,
-  });
+  };
 }
 
 function inspectionFailure(

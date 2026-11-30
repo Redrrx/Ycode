@@ -6,8 +6,9 @@ import {
 import { realpath } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { resolve } from "node:path";
-import type { CommandOutcome, ExecutionStore } from "../project/execution.ts";
+import type { CommandExitStatus, ExecutionStore } from "../project/execution.ts";
 import { inside } from "../repository/tree.ts";
+import { openCommandOutputArchive } from "../tools/archived.ts";
 import { createCommandOutput } from "./command-output.ts";
 
 export const commandShell = process.platform === "win32" ? "PowerShell" : "Bash";
@@ -124,16 +125,19 @@ async function commandRunnerExecute(
   timeout: number | undefined,
   writable: boolean,
 ): Promise<void> {
+  let outputArchive: ReturnType<typeof openCommandOutputArchive>;
   const output = createCommandOutput((text) => self.store.append(id, "combined", text));
   let failure: unknown;
   let exitCode: number | null = null;
   let timedOut = false;
   try {
+    outputArchive = openCommandOutputArchive(id);
     const result = await self.operations.exec(command, cwd, {
       signal,
       timeout,
       onData(data) {
         try {
+          outputArchive?.append(data);
           output.push(data);
         } catch (error) {
           failure = error;
@@ -164,19 +168,26 @@ async function commandRunnerExecute(
     if (writable) {
       self.writableEnded();
     }
-    self.store.finish(id, commandOutcome(exitCode, signal.aborted, timedOut, Boolean(failure)));
+    const exitStatus = getCommandExitStatus(exitCode, signal.aborted, timedOut, Boolean(failure));
+    try {
+      outputArchive?.finish(exitStatus);
+    } catch (error) {
+      self.store.finish(id, { ...exitStatus, status: "failed" });
+      throw error;
+    }
+    self.store.finish(id, exitStatus);
   } finally {
     self.active.delete(id);
   }
 }
 
-function commandOutcome(
+function getCommandExitStatus(
   exitCode: number | null,
   cancelled: boolean,
   timedOut: boolean,
   failed: boolean,
-): CommandOutcome {
-  let status: CommandOutcome["status"] = "failed";
+): CommandExitStatus {
+  let status: CommandExitStatus["status"] = "failed";
   if (!failed) {
     if (timedOut) {
       status = "timeout";

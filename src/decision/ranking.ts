@@ -14,12 +14,17 @@ function choiceSchema(candidateIds: string[]) {
   });
 }
 
-export function parseRanking(result: ClassifierResult, candidates: Candidate[]) {
+export function getDecisionAnswers(result: ClassifierResult) {
   if (result.stopReason !== "stop") {
     throw new Error(result.errorMessage || `Decision ${result.stopReason}`);
   }
+  return result.answers;
+}
+
+export function parseRanking(result: ClassifierResult, candidates: Candidate[]) {
+  const answers = getDecisionAnswers(result);
   const schema = choiceSchema(candidates.map((candidate) => candidate.id));
-  const parsed = schema.safeParse(result.answers.selected);
+  const parsed = schema.safeParse(answers.selected);
   if (!parsed.success) {
     throw new Error("Invalid decision selection, confidence, or probability distribution", {
       cause: parsed.error,

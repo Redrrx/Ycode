@@ -2,10 +2,11 @@ import type { Api, Context, Model, Usage } from "@earendil-works/pi-ai";
 import { normalizeContext, retryAssistantCall } from "@earendil-works/pi-ai";
 import { estimateTokens, type ExtensionContext, type Skill } from "@earendil-works/pi-coding-agent";
 import type { ActivityLog } from "../activity/log.ts";
-import { requireEffort, SUMMARIZER_LIMITS } from "../config/constants.ts";
+import { validateEffort, SUMMARIZER_LIMITS } from "../config/constants.ts";
 import type { RoleConfig } from "../config/load.ts";
 import { summarizerSystemPrompt } from "../prompts.ts";
 import type { SummaryCall } from "../usage/summarization.ts";
+import { readRoleInstructions } from "./role-instructions.ts";
 import { skillPrompt, skillReader } from "./skills.ts";
 import { summarySkillResults, summaryUsage } from "./summary-skills.ts";
 import { summaryRequest, summaryText } from "./summary-request.ts";
@@ -47,9 +48,10 @@ export async function summarize(
       `Summarizer model unavailable: ${config.summarizer.model}. No model was substituted.`,
     );
   }
-  const effort = requireEffort("summarizer", model, config.summarizer.effort);
+  const effort = validateEffort("summarizer", model, config.summarizer.effort);
+  const instructions = await readRoleInstructions(context, "Summarizer", signal);
   const request = normalizeContext({
-    systemPrompt: summarizerSystemPrompt + skillPrompt(skills),
+    systemPrompt: summarizerSystemPrompt + instructions + skillPrompt(skills),
     tools: skills.length ? [skillReader] : undefined,
     messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
   });

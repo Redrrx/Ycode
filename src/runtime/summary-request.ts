@@ -5,6 +5,7 @@ import type { ActivityLog } from "../activity/log.ts";
 import type { RoleConfig } from "../config/load.ts";
 import { createUsageCapture } from "../usage/provider-usage.ts";
 import type { SummaryCall } from "../usage/summarization.ts";
+import { withRoleEffort } from "./model-effort.ts";
 export interface SummaryRequestOptions {
   signal: AbortSignal;
   effort: RoleConfig["summarizer"]["effort"];
@@ -65,18 +66,17 @@ export async function summaryRequest(
   const capture = createUsageCapture();
   let response: AssistantMessage | undefined;
   try {
-    response = await context.modelRegistry
-      .streamSimple(model, request, {
-        signal: options.signal,
-        reasoning: options.effort === "off" ? undefined : options.effort,
-        maxTokens: options.maxTokens,
-        cacheRetention: "none",
-        sessionId: runId,
-        onProviderStreamEvent(data, eventModel) {
-          capture.observe(eventModel.api, data);
-        },
-      })
-      .result();
+    const stream = context.modelRegistry.streamSimple.bind(context.modelRegistry);
+    const send = withRoleEffort(stream, options.effort);
+    response = await send(model, request, {
+      signal: options.signal,
+      maxTokens: options.maxTokens,
+      cacheRetention: "none",
+      sessionId: runId,
+      onProviderStreamEvent(data, eventModel) {
+        capture.observe(eventModel.api, data);
+      },
+    }).result();
     if (response.stopReason === "stop") {
       summaryText(response, options.signal);
     }

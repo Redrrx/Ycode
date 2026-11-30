@@ -14,7 +14,8 @@ import type { RoleConfig } from "../config/load.ts";
 import type { TaskScheduler } from "../project/scheduler.ts";
 import { openTaskScheduler } from "../project/scheduler.ts";
 import { parseProjectAction, type ProjectTask } from "../project/schema.ts";
-import { openRun } from "../project/run.ts";
+import { taskReport } from "../project/report.ts";
+import { pendingReview } from "../project/review.ts";
 import type { WorkspaceFacts } from "../project/workspace.ts";
 import type { WorkerExecutor } from "../runtime/worker.ts";
 import { createWorkerExecutor } from "../runtime/worker.ts";
@@ -25,7 +26,7 @@ interface WorkflowControllerData {
   readonly config: RoleConfig;
   readonly activity: ActivityLog;
   project: TaskScheduler | undefined;
-  projectWork: Promise<string | undefined> | undefined;
+  projectWork: Promise<string | undefined | false> | undefined;
   lastAssistantId: string | undefined;
   review: { id: string; revision: number } | undefined;
   repairs: number;
@@ -70,7 +71,13 @@ function bindWorkflowController(self: WorkflowControllerData) {
     setEffort: workflowControllerSetEffort.bind(undefined, self),
     getChangeHistory: () => self.project?.history,
     getProgress: () => progressRows(self.project?.database),
-    getProjectRevision: workflowControllerGetProjectRevision.bind(undefined, self),
+    getTaskDetail: (id: string) => {
+      const task = self.project?.tasks.get(id);
+      return task && self.project
+        ? `${task.spec.objective}\n\n${taskReport(task, self.project.database)}`
+        : undefined;
+    },
+    getProjectRevision: () => self.project?.state.revision(),
     getProjectSnapshot: (workspace?: WorkspaceFacts) => self.project?.state.snapshot(workspace),
     captureResponse: workflowControllerCaptureResponse.bind(undefined, self),
     getPendingReview: workflowControllerGetPendingReview.bind(undefined, self),
@@ -107,7 +114,7 @@ function workflowControllerGetRoleConfiguration(self: WorkflowControllerData): R
 function workflowControllerSetEffort(
   self: WorkflowControllerData,
   role: "worker" | "summarizer",
-  effort: WorkerEffort | undefined,
+  effort: WorkerEffort,
 ): void {
   if (!self.project) {
     throw new Error(`Project storage is unavailable; ${role} preference was not saved`);
@@ -117,10 +124,6 @@ function workflowControllerSetEffort(
   } else {
     self.project.preferences.setSummarizerEffort(effort);
   }
-}
-
-function workflowControllerGetProjectRevision(self: WorkflowControllerData) {
-  return self.project?.state.revision();
 }
 
 function workflowControllerCaptureResponse(
@@ -134,26 +137,7 @@ function workflowControllerCaptureResponse(
 }
 
 function workflowControllerGetPendingReview(self: WorkflowControllerData) {
-  if (!self.project) {
-    return undefined;
-  }
-  const run = openRun(self.project.database);
-  const pending = self.project.tasks
-    .tasks()
-    .filter((task) => ["finished", "blocked", "interrupted"].includes(task.status));
-  const task =
-    pending.find((item) => item.id === run?.current) ??
-    pending.find((item) => item.id === self.review?.id) ??
-    pending.find((item) => item.status === "finished");
-  if (!task) {
-    return undefined;
-  }
-  return {
-    id: task.id,
-    revision: task.revision,
-    completion: run?.verification === task.id,
-    eligible: task.status === "finished" && self.project.tasks.passed(task),
-  };
+  return pendingReview(self.project?.tasks, self.review?.id);
 }
 
 function workflowControllerTakeResponse(
@@ -252,9 +236,22 @@ async function workflowControllerHandleProject(
   self.projectWork = self.project.handle(
     text,
     (taskSpec, task) => workflowControllerRunTask(self, context, taskSpec, task),
+    async (scope) =>
+      context.hasUI &&
+      (await context.ui.confirm("Start Worker execution?", scope, { signal: context.signal })),
     context.signal,
   );
   const output = await self.projectWork;
+  if (output === false) {
+    return projectResponse(
+      event,
+      "Work was not started. Interactive approval is required.",
+      undefined,
+      false,
+      false,
+      self.project.state.revision(),
+    );
+  }
   const directive = parseProjectAction(text);
   if (directive?.action !== "state") {
     self.review = self.project.reportedTask;

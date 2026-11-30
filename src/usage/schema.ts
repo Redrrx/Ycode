@@ -37,6 +37,7 @@ const summarySchema = z.object({
 export const reportSchema = z
   .object({
     version: z.literal(3),
+    display: z.literal(true).optional(),
     request: summarySchema.optional(),
     session: summarySchema,
     elapsedSeconds: z.number().nonnegative().optional(),

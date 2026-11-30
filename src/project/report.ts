@@ -2,6 +2,8 @@ import { z } from "zod";
 import { taskResultSchema } from "../runtime/report.ts";
 import { formatTaskResult } from "./report-format.ts";
 import type { ProjectTask } from "./schema.ts";
+import type { ProjectDatabase } from "./database.ts";
+import { getTaskCheckResults } from "./verification.ts";
 const storedReport = z.object({
   status: z.enum(["completed", "failed", "cancelled", "limit"]),
   summary: z.string(),
@@ -34,7 +36,7 @@ export function taskSummary(task: ProjectTask) {
   };
 }
 
-export function taskReport(task: ProjectTask): string {
+export function taskReport(task: ProjectTask, database: ProjectDatabase): string {
   const result = taskSummary(task);
   const lines = [`Task ${result.id} · revision ${result.revision} · ${result.status}`];
   if ("issue" in result) {
@@ -55,6 +57,21 @@ export function taskReport(task: ProjectTask): string {
           version: result.version,
         }),
       ),
+    );
+  }
+  const checkResults = getTaskCheckResults(database, task);
+  if (checkResults.length) {
+    lines.push(
+      "Named checks (latest attempt for this task revision):",
+      ...checkResults.map((item) => {
+        const receipt = item.run
+          ? ` · exit ${item.exitCode ?? "unknown"} · run ${item.run}\n  ${item.cwd}: ${item.command}${item.registered ? "" : " [no saved definition]"}`
+          : "";
+        const linked = item.criteria.length
+          ? `\n  Planned coverage: ${item.criteria.join(" / ")}`
+          : "\n  No acceptance criterion linked.";
+        return `${item.name}: ${item.status}${receipt}${linked}`;
+      }),
     );
   }
   return lines.join("\n\n");

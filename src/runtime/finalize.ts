@@ -34,6 +34,7 @@ export function validateTaskResult(
     (message) =>
       message.role === "toolResult" &&
       message.toolName !== TOOL_NAMES.finish &&
+      message.toolName !== TOOL_NAMES.readResult &&
       message.toolName !== skillReader.name &&
       (!message.isError ||
         (message.toolName === TOOL_NAMES.command && recordedCommand(message.details))),
@@ -55,6 +56,17 @@ export function validateTaskResult(
     ),
   );
   const summary = parseTaskResult(JSON.stringify(report), paths, taskSpec.acceptance);
+  const links = new Map(taskSpec.criterionChecks?.map((link) => [link.criterion, link.checks]));
+  for (const item of report.criteria) {
+    if (
+      item.status === "passed" &&
+      links.get(item.criterion)?.some((name) => !checks.includes(name))
+    ) {
+      throw new Error(
+        `No current passing check for ${item.criterion}. Report the criterion as failed or unchecked.`,
+      );
+    }
+  }
   const missing = taskSpec.checks.filter((name) => !checks.includes(name));
   if (report.outcome === "finished" && missing.length) {
     throw new Error(

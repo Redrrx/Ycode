@@ -3,12 +3,10 @@ import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { TaskActivity } from "../../activity/task.ts";
 import type { DecisionClient } from "../../decision/client.ts";
-import type { ExecutionStore } from "../../project/execution.ts";
 import { openRepository, run } from "../../repository/source.ts";
 import type { TaskSpec } from "../../workflow/protocol.ts";
 import { inspectFiles } from "../explore/response.ts";
 import type { Finding } from "../explore/result.ts";
-import { shortenFinding } from "../explore/result.ts";
 import type { SearchState } from "../explore/state.ts";
 const locationPattern = /(?:^|[\s(])((?:[A-Za-z]:)?[A-Za-z0-9_./@\\-]+\.[A-Za-z0-9]+)[:(](\d+)/gmu;
 
@@ -129,24 +127,4 @@ export function writableRequest(taskSpec: TaskSpec, request: Request): boolean {
     throw new Error("A background process is not a completed check");
   }
   return writable;
-}
-
-export function fitCommandResult<
-  T extends { id: string; output: ReturnType<ExecutionStore["logs"]>; findings?: Finding[] },
->(data: T): T {
-  if (Buffer.byteLength(JSON.stringify(data)) > 24000) {
-    data.output = { chunks: [], nextCursor: 0 };
-  }
-  while (Buffer.byteLength(JSON.stringify(data)) > 24000) {
-    const largest = [...(data.findings ?? [])].sort(
-      (a, b) => b.content.length - a.content.length,
-    )[0];
-    if (!largest?.content.length) {
-      throw new Error(
-        `Command ${data.id} finished; output metadata is too large. Read status/logs with process_control.`,
-      );
-    }
-    shortenFinding(largest);
-  }
-  return data;
 }

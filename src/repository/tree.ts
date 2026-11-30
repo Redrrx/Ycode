@@ -12,6 +12,12 @@ export function inside(root: string, path: string): boolean {
   return !isAbsolute(relativePath) && !escapesParent;
 }
 
+export function assertPathInsideRoot(root: string, path: string, message: string): void {
+  if (!inside(root, path)) {
+    throw new Error(message);
+  }
+}
+
 export function relativePath(root: string, path: string): string {
   return relative(root, path).split(sep).join("/");
 }

@@ -25,7 +25,7 @@ export function formatTaskResult(result: TaskResult): string {
   }
   if (result.criteria.length) {
     lines.push(
-      `Required checks:\n${result.criteria.map((item) => `- ${item.status}: ${item.criterion}: ${item.details}`).join("\n")}`,
+      `Worker assessment of acceptance criteria:\n${result.criteria.map((item) => `- ${item.status}: ${item.criterion}: ${item.details}`).join("\n")}`,
     );
   }
   return lines.join("\n\n");
